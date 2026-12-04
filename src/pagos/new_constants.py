@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import json
 
 from pagos.new_units import pQ
@@ -16,7 +17,6 @@ CPW = pQ(4219.9, "J/kg/K")
 LFW = pQ(333.55e3, "J/kg")
 # Triple point of water
 TPW = pQ(273.15, "K")
-
 
 # constants for water.py calculations
 GILL_82_COEFFS = {
@@ -263,6 +263,8 @@ SF6_BULLISTER_02_COEFFS = {
 }
 
 # coefficients from Hamme and Emerson 2004 solubility formula for Ar, Ne and N2
+# NOTE: ln(1000) was subtracted from A0, as the original H&E 2004 paper reports Ne in
+# nmol/kg, and the other two gases in µmol/kg.
 ArNeN2_HAMMEEMERSON_04_COEFFS = {
     "N2": {
         "A0": 6.42931,
@@ -275,7 +277,7 @@ ArNeN2_HAMMEEMERSON_04_COEFFS = {
     },
     # these next two are not used, Jenkins 2019 is more up-to-date
     "Ne": {
-        "A0": 2.18156,
+        "A0": 2.18156 - 6.90775527898,
         "A1": 1.29108,
         "A2": 2.12504,
         "A3": 0,

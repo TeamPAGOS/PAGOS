@@ -14,7 +14,46 @@ from pagos.new_constants import (
     GILL_82_COEFFS,
     SHARQAWY_10_COEFFS,
 )
-from pagos.new_core import unit_aware
+from pagos.new_core import unit_aware, unit_lookup
+
+
+@unit_lookup(
+    [
+        "kg/m^3",
+        "kg/m^3/K",
+        "kg/m^3/K^2",
+        "kg/m^3/K^3",
+        "kg/m^3/K^4",
+        "kg/m^3/K^5",
+        "kg/m^3/permille",
+        "kg/m^3/permille/K",
+        "kg/m^3/permille/K^2",
+        "kg/m^3/permille/K^3",
+        "kg/m^3/permille/K^4",
+        "kg/m^3/permille^(3/2)",
+        "kg/m^3/permille^(3/2)/K",
+        "kg/m^3/permille^(3/2)/K^2",
+        "kg/m^3/permille^2",
+    ],
+)
+def get_G82_coeffs():
+    return [v for v in GILL_82_COEFFS.values()]
+
+
+@unit_lookup(
+    [
+        "kg/m/s",
+        "kg/m/s",
+        "delta_degC^-2",
+        "delta_degC",
+        "delta_degC^-1",
+        "delta_degC^-2",
+        "delta_degC^-1",
+        "delta_degC^-2",
+    ],
+)
+def get_S10_coeffs():
+    return [v for v in SHARQAWY_10_COEFFS.values()]
 
 
 @unit_aware({"T": "degC", "S": "permille"}, "kg/m^3")
@@ -33,7 +72,7 @@ def new_calc_dens(T: float, S: float) -> float:
         float: Calculated density
     """
 
-    a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = GILL_82_COEFFS.values()
+    a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = get_G82_coeffs()
     rho0 = a0 + a1 * T + a2 * T**2 + a3 * T**3 + a4 * T**4 + a5 * T**5
 
     rho = (
@@ -79,7 +118,7 @@ def new_calc_kinvisc(T: float, S: float) -> float:
     Returns:
         PAGOSQuantity: Kinematic viscosity
     """
-    m0, m1, m2, m3, a1, a2, b1, b2 = SHARQAWY_10_COEFFS.values()
+    m0, m1, m2, m3, a1, a2, b1, b2 = get_S10_coeffs()
     # Density of the water
     rho = new_calc_dens(T, S)  # kg/m3
     # Adapt salinity to reference composition salinity (Sharqawy 2010)
@@ -110,7 +149,7 @@ def new_calc_dens_Tderiv(T: float, S: float) -> float:
     Returns:
         PAGOSQuantity: Calculated dρ/dT
     """
-    a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = GILL_82_COEFFS.values()
+    a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = get_G82_coeffs()
     drhodT = (
         a1
         + 2 * a2 * T
@@ -138,7 +177,7 @@ def new_calc_dens_Sderiv(T: float, S: float) -> float:
     Returns:
         PAGOSQuantity: Calculated dρ/dS
     """
-    a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = GILL_82_COEFFS.values()
+    a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = get_G82_coeffs()
     drhodS = (
         b0
         + b1 * T

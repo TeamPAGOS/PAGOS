@@ -10,4 +10,4 @@ def my_numpy_function(x, y):
     return z
 
 
-visualise.graph(my_numpy_function.ast)
+visualise.graph(my_numpy_function.fast.ast)

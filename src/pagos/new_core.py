@@ -1,29 +1,25 @@
 import ast
 import copy
+import functools
 import inspect
+import math
 from collections.abc import Callable
-from numbers import Number
+from numbers import Integral, Number, Real
 from textwrap import dedent
 
-from numpy import ufunc
+import numpy as np
 import pint
-import wrapt
-from pint.facets.numpy.numpy_func import (
-    HANDLED_UFUNCS,
-    copy_units_output_ufuncs,
-    matching_input_bare_output_ufuncs,
-    matching_input_copy_units_output_ufuncs,
-    matching_input_set_units_output_ufuncs,
-    op_units_output_ufuncs,
-    set_units_ufuncs,
-    strip_unit_input_output_ufuncs,
-    get_op_output_unit,
-)
+from pint.facets.numpy.numpy_func import HANDLED_FUNCTIONS, HANDLED_UFUNCS
 from pint.util import UnitsContainer
 from visast import visualise
 
 from pagos import visast_util
-from pagos.new_units import ureg
+from pagos.new_numpy_rules import (
+    FUNCTION_OUTPUT_RULES,
+    get_numpy_output_units,
+    get_numpy_rule,
+)
+from pagos.new_units import pQ, ureg
 
 visualise.graph = visast_util.graph
 
@@ -46,10 +42,6 @@ def get_unit_aware_function_info(func_name: str) -> tuple[dict | None, str | Non
     return REGISTERED_UNIT_AWARE_FUNCTIONS[func_name]
 
 
-# sentinel object for "units" of gas argument
-_GAS_ARG = object()
-
-
 def get_units(obj, ureg: pint.UnitRegistry, none_when_not_found: bool = False):
     if hasattr(obj, "units"):
         return obj.units
@@ -58,80 +50,292 @@ def get_units(obj, ureg: pint.UnitRegistry, none_when_not_found: bool = False):
     return ureg.Unit("dimensionless")
 
 
+def get_units_recursive(
+    obj, ureg: pint.UnitRegistry, none_when_not_found: bool = False
+):
+    """Recursively retrieves the units of a Quantity, or a (nested) iterable of Quantities.
+    E.g. `Q -> U`, `[Q, Q] -> [U, U]`, `[Q, [Q, Q]] -> [U, [U, U]]`, etc.
+
+    Args:
+        obj (Any): Quantity or iterable to get units of
+        ureg (pint.UnitRegistry): UnitRegistry for units
+        none_when_not_found (bool, optional): Should no units found result in a `None` return (`True`) or dimensionless `Unit`? Defaults to `False`.
+    """
+    try:
+        if isinstance(obj, dict):
+            iterator = iter(obj.values())
+        else:
+            iterator = iter(obj)
+    except TypeError:
+        return get_units(obj, ureg, none_when_not_found)
+
+    units = [get_units_recursive(item, ureg, none_when_not_found) for item in iterator]
+    if not units:
+        return None if none_when_not_found else ureg.Unit("dimensionless")
+
+    return units
+
+
+def parse_and_register_units(
+    func: Callable, default_units_in: dict | None, units_out: str | list | None
+) -> tuple[dict | None, pint.Unit | list | None]:
+    """Turns the unit strings given to a decorator (@unit_aware or @unit_lookup) into
+    pint Units, and adds `func` to the register of unit aware functions.
+
+    Args:
+        func (Callable): decorated function
+        default_units_in (dict | None): default units of the parameters into func
+        units_out: units returned by the decorated function
+
+    Returns:
+        tuple: (units of input arguments, units of output)
+    """
+    # A function is gas-dependent if it has a parameter called `gas`
+    func._is_gas_dependent = "gas" in inspect.signature(func).parameters
+
+    if default_units_in is None:
+        input_arguments_units = None
+    else:
+        input_arguments_units = {
+            k: None if u is None else ureg.Unit(u) for k, u in default_units_in.items()
+        }
+
+    if units_out is None:
+        output_units = None
+    elif isinstance(units_out, list):
+        output_units = [ureg.Unit(u) for u in units_out]
+    else:
+        output_units = ureg.Unit(units_out)
+
+    # add function's details to register of unit aware functions
+    register_unit_aware_function(func.__name__, input_arguments_units, output_units)
+
+    return input_arguments_units, output_units
+
+
+def specialise_units(units, gas: str | None):
+    """Makes generic gas units specific to `gas`, e.g. mol_g/kg -> mol_He/kg. Works on
+    a single Unit or a (nested) list of them. If `gas` is None, or there are no units
+    (None or UNASSIGNED), `units` is returned unchanged.
+    """
+    if gas is None or units is None or units is UNASSIGNED:
+        return units
+    if isinstance(units, list):
+        return [specialise_units(u, gas) for u in units]
+    return ureg.Quantity.change_generic_units_to_specific(units, gas)
+
+
+def to_magnitudes(value, units: pint.Unit | list, gas: str | None):
+    """Converts `value` to `units` and returns its bare magnitude.
+
+    `value` may be a quantity, a plain number (treated as dimensionless), or a list or
+    tuple of these. In the list case, `units` must be a list of the same length, and
+    each element is converted to the matching units. Generic gas units (e.g. mol_g)
+    are made specific to `gas` before converting (e.g. mol_He).
+    """
+    if isinstance(units, list):
+        if len(value) != len(units):
+            raise ValueError(
+                f"Got {len(value)} values but {len(units)} output units: {value}"
+            )
+        return [to_magnitudes(v, u, gas) for v, u in zip(value, units)]
+
+    units = specialise_units(units, gas)
+    if not hasattr(value, "units"):
+        value = ureg.Quantity(value, "dimensionless")
+    return value.to(units).magnitude
+
+
+def unit_lookup(units_out: str | list):
+    """Decorator for accessor functions, which look up unit-laden constants, e.g.
+    coefficient tables. Unlike @unit_aware, the function body is NOT rewritten.
+    Instead it is run normally (with pint), once per distinct set of arguments.
+    The result is converted to `units_out`, stripped to bare magnitudes and cached.
+
+    Every later call with the same arguments is then just a dictionary lookup. This
+    is only valid if the arguments are never Monte Carlo draws (e.g. a gas name),
+    but this really should never be the case.
+
+    Functions rewritten by @unit_aware may call accessors. The rewriter knows the
+    accessor's output units from the register, just as for @unit_aware functions.
+    """
+
+    def _unit_lookup(func: Callable):
+        # The arguments of a lookup (e.g. a gas name) never have units, hence {}.
+        # (The gas argument needs no marker: gas dependence is detected from the
+        # parameter name, and the gas is read from the call with signature.bind.)
+        input_units, output_units = parse_and_register_units(func, {}, units_out)
+        signature = inspect.signature(func)
+
+        # fast mode: bare magnitudes, computed once per set of arguments
+        @functools.cache
+        @functools.wraps(func)
+        def lookup(*args, **kwargs):
+            gas = signature.bind(*args, **kwargs).arguments.get("gas")
+            return to_magnitudes(func(*args, **kwargs), output_units, gas)
+
+        # normal mode: the same values, as quantities
+        return add_unit_layer(func, lookup, input_units, output_units)
+
+    return _unit_lookup
+
+
+def to_quantities(magnitudes, units, gas: str | None):
+    """The opposite of `to_magnitudes`: attaches `units` to bare magnitudes. Lists are
+    handled element by element. Generic gas units are made specific to `gas`, if provided.
+    If `units` is None, the magnitudes are returned unchanged.
+
+    Args:
+        magnitudes: magnitude or (nested) list of magnitudes to which to attach units
+        units: corresponding units or (nested) list thereof
+        gas (str | None): gas for the case of generic gas unit conversion
+    """
+    if units is None:
+        return magnitudes
+    if isinstance(units, list):
+        return [to_quantities(m, u, gas) for m, u in zip(magnitudes, units)]
+    return pQ(magnitudes, specialise_units(units, gas))
+
+
+def add_unit_layer(
+    func: Callable, fast: Callable, input_units: dict | None, output_units
+) -> Callable:
+    """Builds the normal-mode version of a decorated function around its fast version.
+
+    The normal-mode function:
+        1) converts arguments given as quantities to the declared input units, and
+           takes their magnitudes (bare numbers are assumed to already be in the
+           declared units),
+        2) calls the fast version,
+        3) attaches the declared output units to the result.
+
+    The fast version stays available as `.fast`, and the original, undecorated
+    function as `.__wrapped__`.
+    """
+    signature = inspect.signature(func)
+
+    @functools.wraps(func)
+    def normal(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        gas = bound.arguments.get("gas")
+        for name, value in bound.arguments.items():
+            units = (input_units or {}).get(name)
+            if units is not None and hasattr(value, "units"):
+                bound.arguments[name] = value.to(specialise_units(units, gas)).magnitude
+        return to_quantities(fast(*bound.args, **bound.kwargs), output_units, gas)
+
+    normal.fast = fast
+    return normal
+
+
+def rewrite_function(
+    func: Callable, source_ast: ast.Module, gas: str | None, debug: bool = False
+) -> Callable:
+    """Rewrites `func` so that all unit conversions are inlined as plain arithmetic,
+    and returns the resulting (fast) function.
+
+    Args:
+        func (Callable): the original function
+        source_ast (ast.Module): AST of the original function's source. It is copied,
+            not modified, so it can be reused for each gas.
+        gas (str | None): for gas-dependent functions, the gas this version is
+            specialised for. The `gas` argument is then replaced by this constant, and
+            generic gas units (e.g. mol_g) become specific (e.g. mol_He).
+        debug (bool): print the cycle count and graph the tree on changes
+    """
+    _ast = copy.deepcopy(source_ast)
+
+    # Find the instances of when the function makes an assignment
+    # from an external scope. These have to be artificially run
+    # here so that the units associated with them can be recorded.
+    # Also assigns units to function argument-related nodes.
+    _init_load_visitor = InitialLoadVisitor(func)
+    _ast = ast.fix_missing_locations(_init_load_visitor.visit(_ast))
+
+    # Now these external assignments are unit-laden, we send a visitor
+    # around the AST again, setting these units on any loading nodes
+    # that access them.
+    # Surgery is performed on nodes where unit conversions would occur.
+    # Repeat until there are no more conversions.
+    _unit_assignment_visitor = UnitAssignmentVisitor(
+        func, locals=_init_load_visitor.local_variables, debug=debug, gas=gas
+    )
+    c = 0
+    while True:
+        if debug:
+            print("cycle", c)
+        _unit_assignment_visitor.convertlock = set()
+        _unit_assignment_visitor.did_anything_change = False
+        _ast = ast.fix_missing_locations(_unit_assignment_visitor.visit(_ast))
+        if not _unit_assignment_visitor.did_anything_change:
+            break
+        c += 1
+
+    # Define the rewritten function. It uses the original function's module globals,
+    # so it sees the same constants and functions as the original. It is defined into
+    # a separate dictionary, so that it does not overwrite anything in the module
+    # (several gas-specific versions of one function can exist side by side).
+    defined = {}
+    exec(ast.unparse(_ast), func.__globals__, defined)
+    new_func = defined[func.__name__]
+    new_func.ast = _ast
+    return new_func
+
+
 def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
     def _unit_aware(func: Callable):
-        # If the function is gas-dependent, we set the following property to True
-        func._is_gas_dependent = (
-            func.__qualname__[0:4] == "Gas."
-            or "gas" in inspect.signature(func).parameters
+        input_units, output_units = parse_and_register_units(
+            func, default_units_in, units_out
         )
-
-        if default_units_in is None:
-            input_arguments_units = None
-        else:
-            input_arguments_units = {
-                k: None if u is None else ureg.Unit(u)
-                for k, u in default_units_in.items()
-            }
-        # this deals with the gas argument or self argument of unit-aware Gas methods
-        if ((s := "self") in input_arguments_units and func._is_gas_dependent) or (
-            (s := "gas") in input_arguments_units
-        ):
-            input_arguments_units[s] = _GAS_ARG
-
-        output_units = None if units_out is None else ureg.Unit(units_out)
-
-        # add function's details to register of unit aware functions
-        register_unit_aware_function(func.__name__, input_arguments_units, output_units)
 
         # get AST of func (dedent used so that functions defined inside other
         # functions do not have invalid whitespace at the beginning)
-        _ast = ast.parse(dedent(inspect.getsource(func)))
+        source_ast = ast.parse(dedent(inspect.getsource(func)))
 
-        # Find the instances of when the function makes an assignment
-        # from an external scope. These have to be artificially run
-        # here so that the units associated with them can be recorded.
-        # Also assigns units to function argument-related nodes.
-        _init_load_visitor = InitialLoadVisitor(func)
-        _ast = ast.fix_missing_locations(_init_load_visitor.visit(_ast))
+        # Functions that do not depend on the gas are rewritten once, right now
+        if not func._is_gas_dependent:
+            fast = rewrite_function(func, source_ast, gas=None, debug=debug)
 
-        # Now that the function arguments and external assignments are unit-laden,
-        # we send a NodeTransformer around the AST again. Surgery is performed on
-        # nodes where unit conversions would occur. Repeat until there are no more
-        # conversions.
+        # Gas-dependent functions are rewritten once per gas, the first time they are
+        # called with that gas. The rewritten versions are stored in `specialised`.
+        else:
+            specialised = {}
+            signature = inspect.signature(func)
 
-        # Now these external assignments are unit-laden, we send a visitor
-        # around the AST again, setting these units on any loading nodes
-        # that access them.
-        # Surgery is performed on nodes where unit conversions would occur.
-        # Repeat until there are no more conversions.
-        _unit_assignment_visitor = UnitAssignmentVisitor(
-            func, locals=_init_load_visitor.local_variables, debug=debug
-        )
-        c = 0
-        while True:
-            if debug:
-                print("cycle", c)
-            _unit_assignment_visitor.convertlock = set()
-            _unit_assignment_visitor.did_anything_change = False
-            _ast = ast.fix_missing_locations(_unit_assignment_visitor.visit(_ast))
-            if not _unit_assignment_visitor.did_anything_change:
-                break
-            c += 1
+            @functools.wraps(func)
+            def dispatch(*args, **kwargs):
+                gas = signature.bind(*args, **kwargs).arguments["gas"]
+                if gas not in specialised:
+                    specialised[gas] = rewrite_function(func, source_ast, gas, debug)
+                return specialised[gas](*args, **kwargs)
 
-        exec(ast.unparse(_ast), globals())
-        exec(f"{func.__name__}.ast = _ast", globals(), locals())
-        exec(
-            f"{func.__name__}.__globals__.update(func.__globals__)", globals(), locals()
-        )
+            dispatch.specialised = specialised
+            fast = dispatch
 
-        return eval(func.__name__, globals(), locals())
+        # normal mode (quantities in and out) around the fast version
+        return add_unit_layer(func, fast, input_units, output_units)
 
     return _unit_aware
 
 
 # sentinel object for unassigned units on nodes
 UNASSIGNED = object()
+
+
+def is_0_or_nan_literal(node: ast.AST) -> bool:
+    """Checks whether a node is a literal zero or NaN, e.g. the 0 in `a + 0`, or
+    `np.nan` once it has been inlined as a constant (see inline_static_global).
+
+    As in Pint, a bare zero or NaN is valid in any units: it simply takes the units
+    of whatever it is combined with (in `T + 0`, the 0 is 0 degC if T is in degC).
+    """
+    if not (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, Real)
+        and not isinstance(node.value, bool)
+    ):
+        return False
+    return node.value == 0 or math.isnan(node.value)
 
 
 def execute_partial_tree(node: ast.AST, in_module: ast.AST, globs):
@@ -149,24 +353,7 @@ def raise_error_if_invalid(obj):
 
 class InitialLoadVisitor(ast.NodeTransformer):
     """
-    Visits the AST and finds nodes where the arguments to the function
-    are loaded. Also finds nodes where variables which are nonlocal
-    to the function are loaded. This can happen in four main ways:
-    ```
-    1) Name -> Load
-
-    2) Subscript -> Name     -> Load
-                 -> Constant
-                 -> Load
-
-    3) Attribute -> Name -> Load
-                 -> Load
-
-    4) Call -> Name       -> Load
-            -> arg node 1
-               ...
-            -> arg node n
-    ```
+    Visits AST and sets every node's units to UNASSIGNED.
     """
 
     def __init__(self, func: Callable):
@@ -181,8 +368,34 @@ class InitialLoadVisitor(ast.NodeTransformer):
 
 
 class UnitAssignmentVisitor(ast.NodeTransformer):
-    def __init__(self, func: Callable, locals: dict, debug: bool):
+    """Visits the AST and deals with units, be it through loading unit-laden
+    quantities or through arithmetic.
+
+    There are four main ways units can be loaded:
+    ```
+    1) Name -> Load
+
+    2) Subscript -> Name     -> Load
+                 -> Constant
+                 -> Load
+
+    3) Attribute -> Name -> Load
+                 -> Load
+
+    4) Call -> Name       -> Load
+            -> arg node 1
+                ...
+            -> arg node n
+    ```
+    These cases are all detailed in the comments of the visit_ methods.
+    """
+
+    def __init__(self, func: Callable, locals: dict, debug: bool, gas: str | None):
         self.func = func
+
+        # the gas this version of the function is specialised for (None if the
+        # function is not gas-dependent)
+        self.gas = gas
 
         # boolean which triggers a new visitation cycle if set to true
         self.did_anything_change = False
@@ -219,6 +432,14 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         # this takes in a node and returns a node that has been converted to the target units
         # the converted node will normally be a BinOp, multiplying or adding a conversion factor
         if node.units is UNASSIGNED or to_units is UNASSIGNED:
+            return node
+
+        # A literal zero or NaN is valid in any units (see is_0_or_nan_literal): it
+        # simply takes the target units, without any conversion. It is frozen, so
+        # that visit_Constant does not reset it to dimensionless on the next cycle.
+        if is_0_or_nan_literal(node):
+            node.units = to_units
+            node.frozen = True
             return node
 
         node_units = node.units
@@ -272,12 +493,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
     def visit(self, node):
 
-        if hasattr(node, "change_on_next_cycle"):
-            _transplant = node.change_on_next_cycle
-            del node.change_on_next_cycle
-            node = _transplant
-            node.frozen = True
-
         # if a node has been "frozen", it and its children can no longer be changed
         if hasattr(node, "frozen") and node.frozen:
             return node
@@ -320,113 +535,116 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 )
         return self.generic_visit(node)
 
-    def walk_up_ast_until_valid_units_found(self, _considered_node: ast.AST):
-        """Utility function that walks upwards inside an AST from a starting node, and checks to see if
-        the evaluation of the sub-tree from there downwards results in a quantity that has units, or a list
-        of unit-laden quantities. If it does not, the next node upwards is considered, until one is found
-        or we get to the top of the AST. If units are found, they are stored on the found node and a
-        conversion is performed at the next visitation cycle.
-
-        Args:
-            _considered_node (ast.AST): starting node
+    def is_static_global(self, node: ast.AST) -> bool:
+        """Checks whether an expression depends only on global variables and constant
+        keys, e.g. `K100`, `ureg.K` or `DYCK_PESCHKE_95_COEFFS["p0"]`. Such expressions
+        have exactly one value, so are just overwritten once here. Non_static expressions
+        return `False`.
         """
+        # a global name, as long as no argument or local variable shadows it
+        if isinstance(node, ast.Name):
+            arguments = get_unit_aware_function_info(self.func.__name__)[0] or {}
+            return (
+                node.id in self.func.__globals__
+                and node.id not in arguments
+                and node.id not in self.local_variables
+            )
+        # an attribute of something static, e.g. ureg.K
+        if isinstance(node, ast.Attribute):
+            return self.is_static_global(node.value)
+        # something static indexed with a constant key, e.g. COEFFS["p0"]
+        if isinstance(node, ast.Subscript):
+            return isinstance(node.slice, ast.Constant) and self.is_static_global(
+                node.value
+            )
+        # a quantity written inside the function, e.g. pQ(1, f"mol_{gas}/kg"), as
+        # long as all its arguments are literals. (The gas argument counts as a
+        # literal once it has been replaced, see handle_generic_gas_variable.)
+        if isinstance(node, ast.Call):
+            return (
+                self.is_static_global(node.func)
+                and eval(ast.unparse(node.func), self.func.__globals__) is pQ
+                and all(self.is_literal(a) for a in node.args)
+                and all(self.is_literal(k.value) for k in node.keywords)
+            )
+        return False
 
-        # FunctionDef is going to be the top of the AST in PAGOS's decorated functions, so we stop there
-        # if we get to it.
-        while not isinstance(_considered_node, ast.FunctionDef):
-            try:
-                # attempt evaluation
-                _evaluated = eval(ast.unparse(_considered_node), self.func.__globals__)
+    def is_literal(self, node: ast.AST) -> bool:
+        """Checks whether an expression consists only of literals, e.g. `1`, `-1e-6`,
+        `"kg"` or `f"mol_He/kg"`.
+        """
+        if isinstance(node, ast.Constant):
+            return True
+        if isinstance(node, ast.UnaryOp):
+            return self.is_literal(node.operand)
+        # f-strings: the JoinedStr holds the pieces, FormattedValue the {...} parts
+        if isinstance(node, ast.JoinedStr):
+            return all(self.is_literal(v) for v in node.values)
+        if isinstance(node, ast.FormattedValue):
+            return self.is_literal(node.value)
+        return False
 
-                # delete change_on_next_cycle attribute, in case it is there
-                # this is to prevent infinite recursion
-                if hasattr(_considered_node, "change_on_next_cycle"):
-                    del _considered_node.change_on_next_cycle
+    def inline_static_global(self, node: ast.AST) -> ast.Constant | None:
+        """Evaluates a static global expression (see `is_static_global`) once.
 
-                # Check if the result of the evaluation is a quantity with units
-                try:
-                    _evaluated_units = _evaluated.units
+        If the value is a quantity, returns an `ast.Constant` holding its magnitude,
+        with the quantity's units attached to the new node. The new node is frozen,
+        so later cycles leave it alone (in particular, `visit_Constant` does not
+        overwrite its units with dimensionless).
 
-                    Load_with_units = ast.Load()
-                    Load_with_units.units = UNASSIGNED
+        If the value is a plain number (e.g. `FACTOR = 2.5`, or `np.pi`), the same
+        is done, with dimensionless units, as in Pint.
 
-                    _magnitude_node = ast.Attribute(
-                        value=_considered_node,
-                        attr="magnitude",
-                        ctx=Load_with_units,
-                    )
-
-                # It is also okay if we get a list or tuple of objects with units. This case is dealt with here
-                except AttributeError:
-                    # problem: generic recursive sets like:
-                    #                        !   !      !
-                    # [NG_JENKINS_19_COEFFS[gas][c] for c in ["A0", "AR", "AL", "A1", "B0", "B1", "B2", "C0"]]
-                    _evaluated_units = [get_units(_ev, ureg) for _ev in _evaluated]
-
-                    DummyNameStore_with_units = ast.Name(id="x", ctx=ast.Store())
-                    DummyNameStore_with_units.units = UNASSIGNED
-                    DummyNameStore_with_units.ctx.units = UNASSIGNED
-                    DummyNameLoad_with_units = ast.Name(id="x", ctx=ast.Load())
-                    DummyNameLoad_with_units.units = UNASSIGNED
-                    DummyNameLoad_with_units.ctx.units = UNASSIGNED
-
-                    DummyAttribute_with_units = ast.Attribute(
-                        value=DummyNameLoad_with_units, attr="magnitude", ctx=ast.Load()
-                    )
-                    DummyAttribute_with_units.units = UNASSIGNED
-                    DummyAttribute_with_units.ctx.units = UNASSIGNED
-
-                    _magnitude_node = ast.ListComp(
-                        elt=DummyAttribute_with_units,
-                        generators=[
-                            ast.comprehension(
-                                target=DummyNameStore_with_units,
-                                iter=_considered_node,
-                                is_async=0,
-                            )
-                        ],
-                    )
-                    _magnitude_node.generators[0].units = UNASSIGNED
-            except:
-                _considered_node = _considered_node.parent
-            else:
-                # This area is reached when the while statement evaluates to True, so when we find a valid unit assignment.
-                # We then set the topmost reached node's units to those which we found.
-                _magnitude_node.units = _evaluated_units
-                _magnitude_node.parent = _considered_node.parent
-                # change_on_next_cycle means that when the node is reached at the NEXT visitation cycle, the node
-                # tree is changed to get the units that we found here.
-                _considered_node.change_on_next_cycle = _magnitude_node
-                self.something_changed()
-                break
+        If the value is anything else (a module, a function, a dict, a bool...),
+        returns None, and the node is left as it is.
+        """
+        value = eval(ast.unparse(node), self.func.__globals__)
+        if hasattr(value, "magnitude") and hasattr(value, "units"):
+            magnitude, units = value.magnitude, value.units
+        elif isinstance(value, Real) and not isinstance(value, bool):
+            magnitude, units = value, ureg.dimensionless
         else:
-            # this area is reached if we get all the way to the original function definition node without having found any valid
-            # unit assignment. If this happens, we give up and let the node's units remain UNASSIGNED
-            pass
+            return None
+
+        # only plain numbers can be written into the source code as a literal
+        if not isinstance(magnitude, Real):
+            raise NotImplementedError(
+                f"Cannot inline `{ast.unparse(node)}` into {self.func.__name__}: "
+                f"only quantities with a single number as magnitude are supported, "
+                f"not {type(magnitude).__name__}."
+            )
+
+        # int() and float() also turn numpy numbers into plain Python numbers, which
+        # unparse cleanly. Integers stay integers, e.g. for range(N) or c[N].
+        if isinstance(magnitude, Integral):
+            literal = int(magnitude)
+        else:
+            literal = float(magnitude)
+        new_node = ast.copy_location(ast.Constant(literal), node)
+        new_node.units = units
+        new_node.frozen = True
+        if hasattr(node, "parent"):
+            new_node.parent = node.parent
+        return new_node
 
     def visit_Name(self, node: ast.Name):
         if isinstance(node.ctx, ast.Load):
-            # 1.a: nonlocal variables loaded to the function
-            if node.id in self.func.__globals__:
-                # If a loaded variable is non-local to the function, we need to account for the fact that it may have units.
-                # However, it may not have units itself, but its ATTRIBUTES may do. To generally solve this, whenever we encounter
-                # an external load statement, we keep evaluating larger sub-trees of the AST, from the Load node up, until a sub-
-                # tree returns units, or until we reach the top of the AST.
-                self.walk_up_ast_until_valid_units_found(node)
+            # 1.a: global variables loaded into the function, e.g. K100 -> 100.0 [K]
+            if self.is_static_global(node):
+                inlined = self.inline_static_global(node)
+                if inlined is not None:
+                    return inlined
 
-            # 1.b: arguments to the function
-            elif (
-                is_function_unit_aware(self.func.__name__)
-                and node.id in get_unit_aware_function_info(self.func.__name__)[0]
-            ):
-                node.units = get_unit_aware_function_info(self.func.__name__)[0][
-                    node.id
-                ]
-                # 1.b special case: argument is Gas.self or gas
-                if node.units is _GAS_ARG:
-                    node = self.handle_generic_gas_variable(node)
+            # 1.b: the gas argument of a gas-dependent function, in the version
+            # specialised for one gas: replaced by that gas as a constant
+            # NOTE: if the user re-assigns gas by "gas = ..." inside their function
+            # (which they should never do), this will cause an error!
+            elif node.id == "gas" and self.gas is not None:
+                node = self.handle_generic_gas_variable(node)
 
             # 1.c: a variable that only exists in local scope
+            # (checked before 1.d, so that arguments re-assigned inside the
+            # function, e.g. a = a.to("g"), get their new units)
             elif node.id in self.local_variables:
                 # This finds Load nodes corresponding to previous Store nodes which
                 # stored unit information
@@ -443,69 +661,129 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                     if node.id not in self.assigning:
                         node.units = self.local_variables[node.id]
 
+            # 1.d: arguments to the function
+            elif (
+                is_function_unit_aware(self.func.__name__)
+                and node.id in get_unit_aware_function_info(self.func.__name__)[0]
+            ):
+                node.units = get_unit_aware_function_info(self.func.__name__)[0][
+                    node.id
+                ]
+                # generic argument units (e.g. mol_g) are made specific to the gas
+                node.units = specialise_units(node.units, self.gas)
+
         return self.generic_visit(node)
 
     def handle_generic_gas_variable(self, node: ast.Name):
-        node = ast.Constant("He")
-        node.units = UNASSIGNED
-
-        # TODO NEXT replace He with something more robust
-        return node
+        # the gas argument is replaced by the gas this version is specialised for,
+        # e.g. ABUNDANCES[gas] -> ABUNDANCES["Ar"], which is then static
+        new_node = ast.copy_location(ast.Constant(self.gas), node)
+        new_node.units = UNASSIGNED
+        return new_node
 
     def visit_Subscript(self, node: ast.Subscript):
-
         # Handle case 2: Subscript -> <THING BEING SUBSCRIPTED>
         #                          -> <SLICE>
         #                          -> Load
 
-        self.walk_up_ast_until_valid_units_found(node)
+        # A global indexed with a constant key, e.g. DYCK_PESCHKE_95_COEFFS["p0"],
+        # has exactly one value, so we inline it now
+        if isinstance(node.ctx, ast.Load) and self.is_static_global(node):
+            inlined = self.inline_static_global(node)
+            if inlined is not None:
+                return inlined
+
+        # Not static: the units come from the thing being subscripted
+        if isinstance(node.ctx, ast.Load):
+            value_units = node.value.units
+            # the index, if it is a constant, e.g. 3 in c[3]. literal_eval also
+            # handles negative indices (as a UnaryOperator must be evaluated)
+            try:
+                index = ast.literal_eval(node.slice)
+            except ValueError:
+                index = None
+            # 2.a: one set of units for the whole thing, e.g. an array argument a
+            #      with units u, a[i] -> u
+            if not isinstance(value_units, list):
+                node.units = value_units
+            # 2.b: a list of units, e.g. c = get_G82_coeffs(): with a constant
+            #    integer index, pick out the matching entry, c[3] -> <units of c>[3]
+            elif isinstance(index, int):
+                node.units = value_units[index]
+            # any other index into a list of units cannot be resolved before the
+            # function runs, so the units of the result would be unknown
+            else:
+                raise NotImplementedError(
+                    f"Cannot determine the units of `{ast.unparse(node)}` in "
+                    f"{self.func.__name__}: the elements of "
+                    f"`{ast.unparse(node.value)}` have different units, so it can "
+                    f"only be indexed with a constant integer."
+                )
         return self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute):
         # Handle case 3: Attribute -> Name -> Load
         #                          -> Load
 
-        # The instance from which we are accessing an attribute may be dynamically
-        # created elsewhere in the function. This means we need to do the same kind
-        # of parsing as we did in visit_Subscript: keep parsing the function further
-        # and further up the tree until a successful compilation occurs
-        self.walk_up_ast_until_valid_units_found(node)
+        # An attribute of a global, e.g. some_module.SOME_CONSTANT, has exactly
+        # one value, so we inline it now
+        if isinstance(node.ctx, ast.Load) and self.is_static_global(node):
+            inlined = self.inline_static_global(node)
+            if inlined is not None:
+                return inlined
         return self.generic_visit(node)
 
+    def pair_targets_with_units(self, target: ast.AST, units):
+        """Walks an assignment target and its units side by side, and yields
+        (Name node, units) pairs for every variable being assigned to.
+
+        The target may contain (nested) unpacking, e.g. `a, (b, c) = ...`, in
+        which case `units` is expected to be a (nested) list of the same shape,
+        e.g. `[u_a, [u_b, u_c]]`.
+
+        Args:
+            target (ast.AST): one target of an Assign node
+            units: units of the value being assigned to `target`
+        """
+        # unpacking: pair each element of the target with the matching units
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for i, elt in enumerate(target.elts):
+                if isinstance(units, list):
+                    elt_units = units[i]
+                else:
+                    # a single unit for the whole value, e.g. a, b = pQ([5, 2], 'cm'),
+                    # or UNASSIGNED on early cycles: every element gets that unit
+                    elt_units = units
+                yield from self.pair_targets_with_units(elt, elt_units)
+        # a plain variable: this is where the recursion stops
+        elif isinstance(target, ast.Name):
+            yield target, units
+        # other targets (e.g. x[0] = ..., x.attr = ...) are not tracked
+
     def visit_Assign(self, node: ast.Assign):
+        # Get every variable being assigned to, along with its units from the right
+        # hand side. There can be multiple targets, e.g. with x = y = (1, 2), and
+        # each target may unpack, e.g. with x, (y, z) = 1, (2, 3).
+        pairs = [
+            pair
+            for t in node.targets
+            for pair in self.pair_targets_with_units(t, node.value.units)
+        ]
+
         # We keep track of whether or not we are down-tree of an Assigment node.
         # This is so that any reassignments (e.g. x = x.to('kg')) do not propagate
         # unit changes inside the reassignment itself
-        _targets = []
-        # there can be multiple targets, e.g. with x = y = (1, 2)
-        for t in node.targets:
-            # within each target, we could have unpacking, e.g. with x, y = 1, 2
-            if isinstance(t, (ast.List, ast.Tuple)):
-                for elt in t.elts:
-                    _targets.append(elt)
-                    self.assigning.append(elt.id)
-            # otherwise we deal with a single element assignment
-            else:
-                _targets.append(t)
-                self.assigning.append(t.id)
+        for name_node, _ in pairs:
+            self.assigning.append(name_node.id)
 
-        # This block gets the units on the right hand side of the assign statement
-        # and then applies them to the left hand side
-        for i in range(len(_targets)):
-            t = _targets[i]
-            if isinstance(node.value.units, list):
-                u = node.value.units[i]
-            else:
-                # this should only happen if we get assignment to an iterable quantity, like a, b = pQ([5, 2], 'cm')
-                u = node.value.units
-
-            # here we set the target units to those retrieved by node.value
-            if t.units != u:
-                _targets[i].units = u
-                self.local_variables[t.id] = t.units
+        # here we set the target units to those retrieved by node.value
+        for name_node, u in pairs:
+            if name_node.units != u:
+                name_node.units = u
+                self.local_variables[name_node.id] = u
                 # lock changes for any NEW assignment, so that we have one more cycle for local variables to access
                 # the newly changed units
-                self.convertlock.add(t.id)
+                self.convertlock.add(name_node.id)
 
         # Finally, we need to put the units on the Assign node
         node.units = node.value.units
@@ -514,23 +792,16 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         # if a change happens downstream of the assignment, AFTER we have considered the Assign node itself,
         # we must lock changes for a potential new assignment that could happen later
-        if (
-            isinstance(to_return.value.units, list)
-            and any(
-                _targets[i].units != to_return.value.units[i]
-                for i in range(len(node.targets))
-            )
-        ) or (
-            not isinstance(to_return.value.units, list)
-            and any(
-                _targets[i].units != to_return.value.units
-                for i in range(len(node.targets))
-            )
-        ):
-            for t in _targets:
-                self.convertlock.add(t.id)
+        new_pairs = [
+            pair
+            for t in to_return.targets
+            for pair in self.pair_targets_with_units(t, to_return.value.units)
+        ]
+        if any(name_node.units != u for name_node, u in new_pairs):
+            for name_node, _ in pairs:
+                self.convertlock.add(name_node.id)
 
-        for i in range(len(_targets)):
+        for _ in pairs:
             self.assigning.pop()
         return to_return
 
@@ -542,24 +813,83 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         # otherwise it's a function call
         else:
+            # A quantity written with literals, e.g. pQ(1e-6, f"mol_{gas}/kg"), has
+            # exactly one value: inline it like a static global
+            if self.is_static_global(node):
+                inlined = self.inline_static_global(node)
+                if inlined is not None:
+                    return inlined
+
+            # A NumPy method called on a value with units, e.g. a.sum(axis=0), is
+            # rewritten as the NumPy function, np.sum(a, axis=0), and then handled
+            # like one (below). In fast mode, a may be a plain float, which has no
+            # methods like .sum(); np.sum works on floats and arrays alike.
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr in FUNCTION_OUTPUT_RULES
+                and node.func.value.units not in (UNASSIGNED, None)
+            ):
+                node = self.method_to_numpy_function(node)
+
             # Handles case 4: 4) Call -> Name       -> Load
             #                         -> arg node 1
             #                         ...
             #                         -> arg node n
 
-            # The function may be unit-aware itself: then we just take the output units
-            if isinstance(node.func, ast.Name) and is_function_unit_aware(node.func.id):
-                node.units = get_unit_aware_function_info(node.func.id)[1]
+            # The function may be unit-aware itself (@unit_aware or @unit_lookup): then
+            # we just take the output units. After the first cycle the call has been
+            # changed to `name.fast(...)` (see below), so we recognise both forms.
+            called_name = None
+            if isinstance(node.func, ast.Name):
+                called_name = node.func.id
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "fast"
+                and isinstance(node.func.value, ast.Name)
+            ):
+                called_name = node.func.value.id
+
+            if called_name is not None and is_function_unit_aware(called_name):
+                # Call the fast version of the function, not the function itself.
+                # The function itself is the normal-mode version: it returns
+                # quantities. Inside this rewritten (fast) function, all values must
+                # stay bare magnitudes, so a quantity must never come back from a
+                # call. The fast version takes and returns bare magnitudes in the
+                # declared units, which are exactly the units we assign to this node
+                # and convert the arguments to below.
+                if isinstance(node.func, ast.Name):
+                    load = ast.Load()
+                    load.units = UNASSIGNED
+                    fast_attribute = ast.Attribute(
+                        value=node.func, attr="fast", ctx=load
+                    )
+                    fast_attribute.units = UNASSIGNED
+                    node.func = ast.copy_location(fast_attribute, node.func)
+
+                # output units of the called function, made specific to a gas if
+                # they are generic. NB: this assumes the called function is called
+                # with the same gas as this one.
+                node.units = specialise_units(
+                    get_unit_aware_function_info(called_name)[1], self.gas
+                )
 
                 # we also convert the input units to those accepted by the unit_aware_function
                 units_to_func_as_list = list(
-                    get_unit_aware_function_info(node.func.id)[0].values()
+                    get_unit_aware_function_info(called_name)[0].values()
                 )
                 # TODO: check if this works with keyword arguments!!!
                 for i, u in enumerate(units_to_func_as_list):
-                    node.args[i] = self.convert_node_units(node.args[i], u)
+                    # arguments left out of the call (default values) are not converted
+                    if i >= len(node.args):
+                        break
+                    # arguments without units (None), e.g. the gas, are not converted
+                    if u is None:
+                        continue
+                    node.args[i] = self.convert_node_units(
+                        node.args[i], specialise_units(u, self.gas)
+                    )
 
-            # otherwise it might be the .to() method which also has assigned units
+            # otherwise it might be the .to() method, which also has assigned units
             elif (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "to"
@@ -577,53 +907,116 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
                 node = new_node
 
-            # otherwise it could also be a numpy function
-            try:
-                f = eval(ast.unparse(node.func), self.func.__globals__)
-                fname = f.__name__
-                if isinstance(f, ufunc) and fname in HANDLED_UFUNCS:
-                    args = node.args
-                    if fname in strip_unit_input_output_ufuncs:
-                        out_unit = UNASSIGNED
-                    elif fname in matching_input_bare_output_ufuncs:
-                        args[1] = self.convert_node_units(args[1], args[0].units)
-                        node.args = args
-                        out_unit = UNASSIGNED
-                    elif fname in matching_input_set_units_output_ufuncs:
-                        args[1] = self.convert_node_units(args[1], args[0].units)
-                        node.args = args
-                        out_unit = ureg.Unit(
-                            matching_input_set_units_output_ufuncs[fname]
-                        )
-                    elif fname in set_units_ufuncs:
-                        in_unit = ureg.Unit(set_units_ufuncs[fname][0])
-                        args[0] = self.convert_node_units(args[0], in_unit)
-                        node.args = args
-                        out_unit = ureg.Unit(set_units_ufuncs[fname][1])
-                    elif fname in matching_input_copy_units_output_ufuncs:
-                        if len(args) > 1:
-                            args[1] = self.convert_node_units(args[1], args[0].units)
-                        node.args = args
-                        out_unit = args[0].units
-                    elif fname in copy_units_output_ufuncs:
-                        out_unit = args[0].units
-                    elif fname in op_units_output_ufuncs:
-                        opstr = op_units_output_ufuncs[fname]
-                        in_units = [a.units for a in args]
-                        dummy_quants = [
-                            ureg.Quantity(1, in_units[0]),
-                            ureg.Quantity(1, in_units[1]),
-                        ]
-                        out_unit = ureg.Unit(
-                            get_op_output_unit(opstr, in_units[0], dummy_quants)
-                        )
-                    else:
-                        out_unit = node.units
-                    node.units = out_unit
-            except:
-                pass
+            # any other method called on a value with units, e.g. a.sum(): the units
+            # of the result are unknown, and would otherwise be silently dropped
+            elif isinstance(node.func, ast.Attribute) and node.func.value.units not in (
+                UNASSIGNED,
+                None,
+            ):
+                raise NotImplementedError(
+                    f"Cannot determine the units of `{ast.unparse(node)}` in "
+                    f"{self.func.__name__}: the method `.{node.func.attr}()` is not "
+                    f"supported on values with units."
+                )
+
+            # otherwise it could be a NumPy function, e.g. np.exp(x) or np.sum(x)
+            # (the .to() branch above may have replaced the call with a conversion)
+            if isinstance(node, ast.Call):
+                self.handle_numpy_function(node)
 
         return self.generic_visit(node)
+
+    def method_to_numpy_function(self, node: ast.Call) -> ast.Call:
+        """Rewrites a method call as the equivalent NumPy function call, e.g.
+        `a.sum(axis=0)` -> `np.sum(a, axis=0)`.
+        """
+        # the name numpy is imported under in the function's module, e.g. "np"
+        numpy_names = [k for k, v in self.func.__globals__.items() if v is np]
+        if not numpy_names:
+            raise NotImplementedError(
+                f"Cannot rewrite `{ast.unparse(node)}` in {self.func.__name__} as a "
+                f"NumPy function: numpy is not imported in {self.func.__module__}."
+            )
+
+        # every node needs units (see visit), and the children their parent
+        load = ast.Load()
+        load.units = UNASSIGNED
+        numpy_node = ast.Name(id=numpy_names[0], ctx=load)
+        numpy_node.units = UNASSIGNED
+        function_node = ast.Attribute(value=numpy_node, attr=node.func.attr, ctx=load)
+        function_node.units = UNASSIGNED
+        numpy_node.parent = function_node
+        # the object the method was called on becomes the first argument
+        new_node = ast.Call(
+            func=function_node,
+            args=[node.func.value, *node.args],
+            keywords=node.keywords,
+        )
+        new_node.units = UNASSIGNED
+        new_node.parent = node.parent
+        for child in ast.iter_child_nodes(new_node):
+            child.parent = new_node
+        return ast.copy_location(new_node, node)
+
+    def handle_numpy_function(self, node: ast.Call):
+        """If `node` calls a NumPy function, converts its arguments and sets its
+        units, according to the rules in new_numpy_rules (which follow Pint).
+        """
+        # Find out which function is called. Anything that cannot be evaluated from
+        # the module globals (e.g. a method of a local variable) is not NumPy.
+        try:
+            f = eval(ast.unparse(node.func), self.func.__globals__)
+        except Exception:  # noqa: BLE001 (any failure means: not a NumPy function)
+            return
+        name = getattr(f, "__name__", None)
+
+        rule = get_numpy_rule(f)
+        if rule is None:
+            # Pint handles this NumPy function, but we have no rule for it (e.g.
+            # np.prod or np.interp). If an argument has units, the units of the
+            # result are unknown, and would otherwise be silently dropped.
+            is_numpy_function_handled_by_pint = (
+                name in HANDLED_UFUNCS or name in HANDLED_FUNCTIONS
+            ) and getattr(np, name, None) is f
+            any_arg_has_units = any(
+                a.units not in (UNASSIGNED, None, ureg.dimensionless) for a in node.args
+            )
+            if is_numpy_function_handled_by_pint and any_arg_has_units:
+                raise NotImplementedError(
+                    f"Cannot determine the units of `{ast.unparse(node)}` in "
+                    f"{self.func.__name__}: np.{name} is not supported on "
+                    f"values with units."
+                )
+            return
+        input_rule, output_rule, all_args_have_units = rule
+
+        # ufuncs: all arguments carry units. Other functions: only the first
+        # (further arguments like axis are plain numbers)
+        n_unit_args = len(node.args) if all_args_have_units else 1
+        unit_args = node.args[:n_unit_args]
+        # wait for a later cycle, until the units of all these arguments are known
+        if not unit_args or any(a.units is UNASSIGNED for a in unit_args):
+            return
+
+        # convert the arguments, according to the input rule
+        if input_rule == "all_consistent":
+            # the units of the first argument, but a literal zero or NaN takes any
+            # units (e.g. np.maximum(0, a)), so the first argument that is neither
+            not_0_or_nan = [a for a in unit_args if not is_0_or_nan_literal(a)]
+            to_units = (not_0_or_nan or unit_args)[0].units
+        elif input_rule is not None:
+            to_units = ureg.Unit(input_rule)
+        else:
+            to_units = None
+        if to_units is not None:
+            for i in range(n_unit_args):
+                if node.args[i].units is not None:
+                    node.args[i] = self.convert_node_units(node.args[i], to_units)
+
+        # set the units of the result, according to the output rule
+        node.units = get_numpy_output_units(
+            output_rule, [a.units for a in node.args[:n_unit_args]]
+        )
 
     def visit_Constant(self, node: ast.Constant):
         # assign "dimensionless" to all constants
@@ -655,12 +1048,18 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             node.units = eltunits
         return self.generic_visit(node)
 
+    def visit_UnaryOp(self, node: ast.UnaryOp):
+        # -a and +a have the same units as a. (`not a` and `~a` have no units.)
+        if isinstance(node.op, (ast.USub, ast.UAdd)):
+            node.units = node.operand.units
+        return self.generic_visit(node)
+
     def visit_BinOp(self, node: ast.BinOp):
         # This will perform all necessary conversions at any binary operation nodes.
         # How to read comments:
-        #   a, b      : operandsconversion_node
-        #   [...]     : units of ...
-        #   -> [...]  : return in units of ...
+        #   a, b      : operands
+        #   u_...     : units of ...
+        #   -> u_...  : return in units of ...
 
         ret_node = copy.copy(node)
 
@@ -669,22 +1068,28 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         ub: pint.Unit = node.right.units
         if ua is not UNASSIGNED and ub is not UNASSIGNED and node.units is UNASSIGNED:
             if isinstance(node.op, (ast.Add, ast.Sub)):
-                # a +- b:    b to [a] -> [a]
-                conv_right_node = self.convert_node_units(node.right, ua)
-                ret_node = ast.BinOp(node.left, node.op, conv_right_node)
-                ret_node.units = ua
+                if is_0_or_nan_literal(node.left):
+                    # 0 +- b:    0 to u_b -> u_b    (0 or NaN takes any units)
+                    conv_left_node = self.convert_node_units(node.left, ub)
+                    ret_node = ast.BinOp(conv_left_node, node.op, node.right)
+                    ret_node.units = ub
+                else:
+                    # a +- b:    b to u_a -> u_a
+                    conv_right_node = self.convert_node_units(node.right, ua)
+                    ret_node = ast.BinOp(node.left, node.op, conv_right_node)
+                    ret_node.units = ua
 
             elif isinstance(node.op, ast.Mult):
-                # a * b:    -> [a] * [b]
+                # a * b:    -> u_a * u_b
                 ret_node.units = ua * ub
 
             elif isinstance(node.op, (ast.Div, ast.FloorDiv)):
-                # a / b:    -> [a] / [b]
+                # a / b:    -> u_a / u_b
                 ret_node.units = ua / ub
 
             # Pow does not need both inputs to have units, only the left-hand input
             elif isinstance(node.op, ast.Pow):
-                # a ^ b:    -> [a] ^ b
+                # a ^ b:    -> u_a ^ b
 
                 # b MUST be dimensionless
                 if ureg.Unit(ub).dimensionless:
@@ -718,7 +1123,14 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
     def visit_Compare(self, node: ast.Compare):
 
         ret_node = copy.copy(node)
-        ua = node.left.units
+        # a literal 0 or NaN on the left, e.g. 0 < a, takes the units of the right
+        first_comparator_units = node.comparators[0].units
+        if is_0_or_nan_literal(node.left) and first_comparator_units not in (
+            UNASSIGNED,
+            None,
+        ):
+            ret_node.left = self.convert_node_units(node.left, first_comparator_units)
+        ua = ret_node.left.units
         for i in range(len(ret_node.ops)):
             op = ret_node.ops[i]
             com = ret_node.comparators[i]
@@ -730,7 +1142,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 and ub is not UNASSIGNED
                 and node.units is UNASSIGNED
             ):
-                # a $ b:    b to [a] -> [a]
+                # a $ b:    b to u_a -> u_a
                 # where $ ∈ {==, !=, <, <=, >, >=}
                 new_comparator_node = self.convert_node_units(
                     ret_node.comparators[i], ua
@@ -754,9 +1166,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         # this performs conversion according to units_out
         ret_node = copy.copy(node)
         ur = node.value.units
-        uo = get_unit_aware_function_info(self.func.__name__)[1]
-        if ur != uo and ur is not UNASSIGNED:
-            uo = ureg.Quantity.change_generic_units_to_specific(uo, "He")
+        # declared output units, made specific to the gas if they are generic
+        uo = specialise_units(
+            get_unit_aware_function_info(self.func.__name__)[1], self.gas
+        )
+        if ur != uo and ur is not UNASSIGNED and uo is not None:
             ur_as_container: UnitsContainer = ur._units
             uo_as_container: UnitsContainer = uo._units
             cfactor = ureg._get_conversion_factor(ur_as_container, uo_as_container)
