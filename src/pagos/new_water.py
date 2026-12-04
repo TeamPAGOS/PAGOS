@@ -138,9 +138,9 @@ def new_calc_kinvisc(T: float, S: float) -> float:
 def new_calc_dens_Tderiv(T: float, S: float) -> float:
     """Calculate temperature-derivative of the density (dρ/dT) of seawater at given temperature and salinity, according to Gill 1982.
 
-    ## Units:
-        **Default input units** — `T`:°C, `S`:‰
-        **Output units** — kg/m³/K
+    ## Units
+        **default units in** — `T`:°C, `S`:‰
+        **default units out** — kg/m³/K
 
     Args:
         T (float | PAGOSQuantity): Temperature
