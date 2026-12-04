@@ -1,27 +1,27 @@
-from pint.testing import assert_allclose, assert_equal
+from pytest import approx
 
-from pagos.core import pQ, set_warn_nonmult
-from pagos.gas import calc_Sc
+from pagos.new_gas import calc_Sc
+from pagos.new_units import pQ
+
+# reference value: Sc of He at 15 degC and 20 permille
+SC_HE_15_20 = 193.58579233493526
+
+
+def assert_is_reference_Sc(result):
+    """Sc is dimensionless, and equal to the reference value up to floating-point
+    rounding (the rewritten code may do the arithmetic in a different order)."""
+    assert result.units == pQ(1, "dimensionless").units
+    assert result.magnitude == approx(SC_HE_15_20)
 
 
 def test_calc_Sc_with_float_args():
-    assert calc_Sc("He", T=15, S=20) == 193.58579233493526
-    assert calc_Sc("He", T=15, S=20) == pQ(193.58579233493526, "dimensionless")
+    assert_is_reference_Sc(calc_Sc("He", T=15, S=20))
 
 
 def test_calc_Sc_with_quantity_args():
-    assert calc_Sc("He", T=pQ(15, "degC"), S=pQ(20, "g/kg")) == 193.58579233493526
-    assert calc_Sc("He", T=pQ(15, "degC"), S=pQ(20, "g/kg")) == pQ(
-        193.58579233493526, "dimensionless"
-    )
+    assert_is_reference_Sc(calc_Sc("He", T=pQ(15, "degC"), S=pQ(20, "g/kg")))
 
 
 def test_calc_Sc_with_mixed_args():
-    assert calc_Sc("He", T=15, S=pQ(20, "g/kg")) == 193.58579233493526
-    assert calc_Sc("He", T=15, S=pQ(20, "g/kg")) == pQ(
-        193.58579233493526, "dimensionless"
-    )
-    assert calc_Sc("He", T=pQ(15, "degC"), S=20) == 193.58579233493526
-    assert calc_Sc("He", T=pQ(15, "degC"), S=20) == pQ(
-        193.58579233493526, "dimensionless"
-    )
+    assert_is_reference_Sc(calc_Sc("He", T=15, S=pQ(20, "g/kg")))
+    assert_is_reference_Sc(calc_Sc("He", T=pQ(15, "degC"), S=20))

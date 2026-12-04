@@ -134,6 +134,16 @@ def __calc_Sc_HE17(gas, T: float, S: float) -> float:
     return Sc
 
 
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
+def calc_Sc(gas: str, T: float, S: float) -> float:
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe" | "N2":
+            return __calc_Sc_HE17(gas, T, S)
+        case "CFC11" | "CFC12" | "SF6":
+            return __calc_Sc_W92(gas, T, S)
+    raise NotImplementedError(f"Sc calculation not implemented for {gas}")
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
 def __calc_Cstar_J19(gas, T: float, S: float) -> float:
     T_K = T.to("K")
