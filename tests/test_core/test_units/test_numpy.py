@@ -8,6 +8,3 @@ from pagos.visast_util import visualise
 def my_numpy_function(x, y):
     z = np.log(x)
     return z
-
-
-visualise.graph(my_numpy_function.fast.ast)
