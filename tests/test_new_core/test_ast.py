@@ -402,6 +402,39 @@ def test_normal_mode_gas_units_are_specific():
     assert result.magnitude == approx(2 * 4.002602, rel=1e-4)
 
 
+def test_units_are_added_to_docstring():
+    @unit_aware({"a": "m", "b": "s^-1"}, "km/hr")
+    def documented_speed(a, b):
+        """Calculates a speed.
+
+        Args:
+            a: distance
+            b: frequency
+        """
+        return a * b
+
+    doc = documented_speed.__doc__
+    assert "**default units in** — `a`:m, `b`:1/s" in doc
+    assert "**default units out** — km/h" in doc
+    # the units section comes before Args:
+    assert doc.index("## Units") < doc.index("Args:")
+
+
+def test_hand_written_units_in_docstring_are_kept():
+    @unit_aware({"a": "m"}, "m")
+    def documented_length(a):
+        """Returns a length.
+
+        ## Units
+            hand-written
+        """
+        return a
+
+    # no second units section is added
+    assert documented_length.__doc__.count("## Units") == 1
+    assert "hand-written" in documented_length.__doc__
+
+
 if __name__ == "__main__":
     test_AST_with_to_inside_function()
     test_AST_with_simple_multiplication()
@@ -442,3 +475,5 @@ if __name__ == "__main__":
     test_normal_mode_converts_quantity_arguments()
     test_normal_mode_lookup_returns_quantities()
     test_normal_mode_gas_units_are_specific()
+    test_units_are_added_to_docstring()
+    test_hand_written_units_in_docstring_are_kept()

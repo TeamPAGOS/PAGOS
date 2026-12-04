@@ -224,8 +224,52 @@ def add_unit_layer(
                 bound.arguments[name] = value.to(specialise_units(units, gas)).magnitude
         return to_quantities(fast(*bound.args, **bound.kwargs), output_units, gas)
 
+    normal.__doc__ = add_units_to_docstring(func.__doc__, input_units, output_units)
     normal.fast = fast
     return normal
+
+
+def format_units(units) -> str:
+    """Writes units as text using Pint's pretty formatter, including lists
+    of units."""
+    if units is None:
+        return "no units"
+    if isinstance(units, list):
+        return "[" + ", ".join(format_units(u) for u in units) + "]"
+    # ~P is pint's short "pretty" format; it writes dimensionless as ""
+    return f"{units:~P}" or "dimensionless"
+
+
+def add_units_to_docstring(doc: str | None, input_units: dict | None, output_units):
+    """Adds a "## Units" section, with the default input units and the output units,
+    to a docstring. It goes before the "Args:" section, or at the end if there is
+    none.
+
+    Docstrings that already have a hand-written "## Units" section are left as they
+    are: IDEs show the docstring from the source code (they do not run the
+    decorator), so the built-in functions document their units by hand.
+    """
+    if doc is not None and "## Units" in doc:
+        return doc
+
+    # arguments without units (e.g. the gas) are left out
+    units_in = ", ".join(
+        f"`{name}`:{format_units(u)}"
+        for name, u in (input_units or {}).items()
+        if u is not None
+    )
+    lines = ["## Units"]
+    if units_in:
+        lines.append(f"    **default units in** — {units_in}")
+    lines.append(f"    **default units out** — {format_units(output_units)}")
+    section = "\n".join(lines)
+
+    # cleandoc removes the indentation the docstring has in the source code
+    doc = inspect.cleandoc(doc or "")
+    if "\nArgs:" in doc:
+        before, after = doc.split("\nArgs:", 1)
+        return f"{before.rstrip()}\n\n{section}\n\nArgs:{after}"
+    return f"{doc}\n\n{section}".strip()
 
 
 def rewrite_function(
