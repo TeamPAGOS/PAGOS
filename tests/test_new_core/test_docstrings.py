@@ -1,12 +1,15 @@
-"""Checks that hand-written "## Units" sections in the docstrings of the built-in
-functions match the units declared in their decorators (@unit_aware / @unit_lookup).
+"""Tests for the "## Units" sections in the docstrings of decorated functions.
 
-The sections are written by hand because IDEs show the docstring from the source
-code, so they could otherwise silently go out of date when a decorator changes.
+1) The decorators (@unit_aware / @unit_lookup) add a units section to docstrings
+   that have none, and keep hand-written ones.
 
-The format of the section is checked exactly (same as add_units_to_docstring
-writes it), but the units are compared by meaning, so they may be written in any
-order or spelling that pint understands, e.g. kg/m³/K, kg/K/m³ or kg/m^3/K.
+2) Hand-written units sections in the docstrings of the built-in functions match
+   the units declared in their decorators. The sections are written by hand because
+   IDEs show the docstring from the source code, so they could otherwise silently
+   go out of date when a decorator changes. The format of the section is checked
+   exactly (same as add_units_to_docstring writes it), but the units are compared
+   by meaning, so they may be written in any order or spelling that pint
+   understands, e.g. kg/m³/K, kg/K/m³ or kg/m^3/K.
 """
 
 import inspect
@@ -14,8 +17,46 @@ import inspect
 import pytest
 
 from pagos import new_gas, new_water
-from pagos.new_core import get_unit_aware_function_info
+from pagos.new_core import get_unit_aware_function_info, unit_aware
 from pagos.new_units import ureg
+
+# 1) units sections added by the decorators
+
+
+def test_units_are_added_to_docstring():
+    @unit_aware({"a": "m", "b": "s^-1"}, "km/hr")
+    def documented_speed(a, b):
+        """Calculates a speed.
+
+        Args:
+            a: distance
+            b: frequency
+        """
+        return a * b
+
+    doc = documented_speed.__doc__
+    assert "**default units in** — `a`:m, `b`:1/s" in doc
+    assert "**default units out** — km/h" in doc
+    # the units section comes before Args:
+    assert doc.index("## Units") < doc.index("Args:")
+
+
+def test_hand_written_units_in_docstring_are_kept():
+    @unit_aware({"a": "m"}, "m")
+    def documented_length(a):
+        """Returns a length.
+
+        ## Units
+            hand-written
+        """
+        return a
+
+    # no second units section is added
+    assert documented_length.__doc__.count("## Units") == 1
+    assert "hand-written" in documented_length.__doc__
+
+
+# 2) hand-written units sections of the built-in functions
 
 MODULES = [new_water, new_gas]
 
