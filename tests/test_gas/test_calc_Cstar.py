@@ -1,7 +1,7 @@
 from pint.testing import assert_allclose, assert_equal
 
-from pagos.new_gas import calc_Cstar
-from pagos.new_units import pQ
+from pagos.gas import calc_Cstar
+from pagos.units import pQ
 from pagos.visast_util import visualise
 
 

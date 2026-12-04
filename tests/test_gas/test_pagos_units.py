@@ -2,7 +2,7 @@ import unittest
 
 from pint.testing import assert_allclose
 
-from pagos.new_units import pQ
+from pagos.units import pQ
 from pint.errors import DimensionalityError
 
 # battery of tests for PAGOS units and their combinations/conversions

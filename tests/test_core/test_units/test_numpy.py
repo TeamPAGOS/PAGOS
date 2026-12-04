@@ -1,5 +1,5 @@
-from pagos.new_core import unit_aware
-from pagos.new_units import pQ
+from pagos.core import unit_aware
+from pagos.units import pQ
 import numpy as np
 from pagos.visast_util import visualise
 

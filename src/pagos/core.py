@@ -14,12 +14,12 @@ from pint.util import UnitsContainer
 from visast import visualise
 
 from pagos import visast_util
-from pagos.new_numpy_rules import (
+from pagos.numpy_rules import (
     FUNCTION_OUTPUT_RULES,
     get_numpy_output_units,
     get_numpy_rule,
 )
-from pagos.new_units import pQ, ureg
+from pagos.units import pQ, ureg
 
 visualise.graph = visast_util.graph
 
@@ -1055,7 +1055,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
     def handle_numpy_function(self, node: ast.Call):
         """If `node` calls a NumPy function, converts its arguments and sets its
-        units, according to the rules in new_numpy_rules (which follow Pint).
+        units, according to the rules in numpy_rules (which follow Pint).
         """
         # Find out which function is called. Anything that cannot be evaluated from
         # the module globals (e.g. a method of a local variable) is not NumPy.

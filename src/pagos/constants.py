@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 
-from pagos.new_units import pQ
+from pagos.units import pQ
 
 # gases json file
 with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases_file:

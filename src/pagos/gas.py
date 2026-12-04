@@ -4,7 +4,7 @@ import ast
 
 import numpy as np
 
-from pagos.new_constants import (
+from pagos.constants import (
     ABUNDANCES,
     CFC_WARNERWEISS_85_COEFFS,
     EYRING_36_COEFFS,
@@ -20,9 +20,9 @@ from pagos.new_constants import (
     WANNINKHOF_92_SALTFACTOR_COEFFS,
     ArNeN2_HAMMEEMERSON_04_COEFFS,
 )
-from pagos.new_units import PAGOSQuantity, pQ
-from pagos.new_core import unit_aware, unit_lookup
-from pagos.new_water import new_calc_kinvisc, new_calc_vappres
+from pagos.units import PAGOSQuantity, pQ
+from pagos.core import unit_aware, unit_lookup
+from pagos.water import calc_kinvisc, calc_vappres
 
 PREDEFINED_GASES = ["He", "Ne", "Ar", "Kr", "Xe", "N2", "CFC11", "CFC12", "SF6"]
 
@@ -126,7 +126,7 @@ def __calc_Sc_HE17(gas, T: float, S: float) -> float:
     # Saltwater correction used by R. Hamme in her Matlab script (https://oceangaseslab.uvic.ca/download.html)
     D = D0 * (1 - 0.049 * S / EYRING_36_HAMME_SALT_CORRECTION)  # PSS78 as Salinity
     # Kinematic viscosity calculation
-    nu_sw = new_calc_kinvisc(T, S)
+    nu_sw = calc_kinvisc(T, S)
     Sc = nu_sw / D
     return Sc
 
@@ -239,7 +239,7 @@ def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
 )
 def calc_Ceq(gas, T: float, S: float, p: float, ab: float | str = "default") -> float:
     # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
-    e_w = new_calc_vappres(T).to("atm")
+    e_w = calc_vappres(T).to("atm")
     # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
     Cstar = calc_Cstar(gas, T, S, ab)
     pref = (p - e_w) / (PAT - e_w)

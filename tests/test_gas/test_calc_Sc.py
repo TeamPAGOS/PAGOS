@@ -1,7 +1,7 @@
 from pytest import approx
 
-from pagos.new_gas import calc_Sc
-from pagos.new_units import pQ
+from pagos.gas import calc_Sc
+from pagos.units import pQ
 
 # reference value: Sc of He at 15 degC and 20 permille
 SC_HE_15_20 = 193.58579233493526

@@ -9,12 +9,12 @@ import inspect
 
 from visast import visualise
 
-from pagos.new_constants import (
+from pagos.constants import (
     DYCK_PESCHKE_95_COEFFS,
     GILL_82_COEFFS,
     SHARQAWY_10_COEFFS,
 )
-from pagos.new_core import unit_aware, unit_lookup
+from pagos.core import unit_aware, unit_lookup
 
 
 @unit_lookup(
@@ -57,7 +57,7 @@ def get_S10_coeffs():
 
 
 @unit_aware({"T": "degC", "S": "permille"}, "kg/m^3")
-def new_calc_dens(T: float, S: float) -> float:
+def calc_dens(T: float, S: float) -> float:
     """Calculate density of seawater at a given temperature and salinity, according to Gill 1982.
 
     ## Units
@@ -85,7 +85,7 @@ def new_calc_dens(T: float, S: float) -> float:
 
 
 @unit_aware({"T": "degC"}, "mbar")
-def new_calc_vappres(T: float) -> float:
+def calc_vappres(T: float) -> float:
     """Calculate water vapour pressure over seawater at given temperature, according to Dyck and Peschke 1995.
 
     ## Units
@@ -104,7 +104,7 @@ def new_calc_vappres(T: float) -> float:
 
 
 @unit_aware({"T": "degC", "S": "permille"}, "m^2/s")
-def new_calc_kinvisc(T: float, S: float) -> float:
+def calc_kinvisc(T: float, S: float) -> float:
     """Calculate kinematic viscosity of seawater at given temperature and salinity, according to Sharqawy 2010.
 
     ## Units
@@ -120,7 +120,7 @@ def new_calc_kinvisc(T: float, S: float) -> float:
     """
     m0, m1, m2, m3, a1, a2, b1, b2 = get_S10_coeffs()
     # Density of the water
-    rho = new_calc_dens(T, S)  # kg/m3
+    rho = calc_dens(T, S)  # kg/m3
     # Adapt salinity to reference composition salinity (Sharqawy 2010)
     S_R = 1.00472 * S
     # Viscosity calculated following Sharqawy 2010
@@ -135,7 +135,7 @@ def new_calc_kinvisc(T: float, S: float) -> float:
 
 
 @unit_aware({"T": "degC", "S": "permille"}, "kg/m^3/K")
-def new_calc_dens_Tderiv(T: float, S: float) -> float:
+def calc_dens_Tderiv(T: float, S: float) -> float:
     """Calculate temperature-derivative of the density (dρ/dT) of seawater at given temperature and salinity, according to Gill 1982.
 
     ## Units
@@ -163,7 +163,7 @@ def new_calc_dens_Tderiv(T: float, S: float) -> float:
 
 
 @unit_aware({"T": "degC", "S": "permille"}, "kg/m^3/permille")
-def new_calc_dens_Sderiv(T: float, S: float) -> float:
+def calc_dens_Sderiv(T: float, S: float) -> float:
     """Calculate salinity-derivative of the density (dρ/dS) of seawater at given temperature and salinity, according to Gill 1982.
 
     ## Units
@@ -191,7 +191,7 @@ def new_calc_dens_Sderiv(T: float, S: float) -> float:
 
 
 @unit_aware({"T": "degC"}, "mbar/K")
-def new_calc_vappres_Tderiv(T: float) -> float:
+def calc_vappres_Tderiv(T: float) -> float:
     """Calculate temperature-derivative of water vapour pressure (de/dT) over seawater at given temperature, according to Dyck and Peschke 1995.
 
     ## Units

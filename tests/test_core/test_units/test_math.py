@@ -2,7 +2,7 @@
 Tests for unit-awareness in mathematical functions
 """
 
-from pagos.new_units import pQ
+from pagos.units import pQ
 
 
 def test_add():

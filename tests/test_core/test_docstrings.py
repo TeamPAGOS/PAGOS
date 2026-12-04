@@ -16,9 +16,9 @@ import inspect
 
 import pytest
 
-from pagos import new_gas, new_water
-from pagos.new_core import unit_aware
-from pagos.new_units import ureg
+from pagos import gas, water
+from pagos.core import unit_aware
+from pagos.units import ureg
 
 # 1) units sections added by the decorators
 
@@ -58,7 +58,7 @@ def test_hand_written_units_in_docstring_are_kept():
 
 # 2) hand-written units sections of the built-in functions
 
-MODULES = [new_water, new_gas]
+MODULES = [water, gas]
 
 IN_LABEL = "    **default units in** — "
 OUT_LABEL = "    **default units out** — "

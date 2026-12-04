@@ -6,8 +6,8 @@ import numpy as np
 from pint import DimensionalityError
 from pytest import approx, raises
 
-from pagos.new_core import unit_aware, unit_lookup
-from pagos.new_units import PAGOSQuantity, pQ
+from pagos.core import unit_aware, unit_lookup
+from pagos.units import PAGOSQuantity, pQ
 from pagos.visast_util import visualise
 
 # global constants, used to test that they are inlined into rewritten functions

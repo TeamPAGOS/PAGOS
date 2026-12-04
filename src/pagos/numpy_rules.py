@@ -1,5 +1,5 @@
 """
-Unit rules for NumPy functions, used by the AST rewriter in new_core.
+Unit rules for NumPy functions, used by the AST rewriter in core.
 
 Each rule says how the units of a NumPy function's arguments are handled, and what
 the units of its result are. The rules follow Pint (pint/facets/numpy/numpy_func.py),
@@ -29,7 +29,7 @@ from pint.facets.numpy.numpy_func import (
     strip_unit_input_output_ufuncs,
 )
 
-from pagos.new_units import ureg
+from pagos.units import ureg
 
 # Output rules that are operations, worked out by get_op_output_unit, e.g.
 # "sqrt": m^2 -> m, "delta": degC -> delta_degC, "variance": kg -> kg^2.
