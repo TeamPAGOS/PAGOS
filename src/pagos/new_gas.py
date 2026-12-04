@@ -95,9 +95,6 @@ def get_HE04_coeffs(gas: str):
     return list(ArNeN2_HAMMEEMERSON_04_COEFFS[gas].values())
 
 
-get_J19_coeffs("He")
-
-
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
 def __calc_Sc_W92(
     gas,
