@@ -1,6 +1,6 @@
-from pagos.core import pQ
+from pagos.old_core import pQ
 from pagos.modelling import TracerModel
-from pagos.gas import calc_Ceq, abn
+from pagos.old_gas import calc_Ceq, abn
 from numpy.testing import assert_approx_equal
 
 

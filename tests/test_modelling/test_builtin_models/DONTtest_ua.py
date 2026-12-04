@@ -1,5 +1,5 @@
 from pagos.builtin_models import ua_model
-from pagos.core import pQ
+from pagos.old_core import pQ
 
 
 def test_run_ua_with_floats():

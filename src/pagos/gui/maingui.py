@@ -24,7 +24,7 @@ from pagos.gui.gui_util import (
 )
 from pagos.gui.gui_syntax import PythonHighlighter
 from pagos import GasExchangeModel
-from pagos.core import snv, ssd, sgu
+from pagos.old_core import snv, ssd, sgu
 
 # globals
 list_of_builtin_models = [
@@ -35,7 +35,7 @@ list_of_builtin_models = [
 filename_placeholder = "Add some data to get started"
 custom_model_name_placeholder = "Custom..."
 custom_model_code_placeholder = "def custommodel(gas, ...):"
-default_setup_field_code = "from pagos.gas import abn, ice, calc_Ceq, calc_dCeq_dT, calc_Sc, mv\nfrom pagos.water import calc_kinvisc"
+default_setup_field_code = "from pagos.old_gas import abn, ice, calc_Ceq, calc_dCeq_dT, calc_Sc, mv\nfrom pagos.old_water import calc_kinvisc"
 
 
 @dataclass

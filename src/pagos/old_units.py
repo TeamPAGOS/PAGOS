@@ -9,7 +9,7 @@ from operator import add
 with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases_file:
     gases_info = json.load(gases_file)["gases"]
 
-# strings with unit definitions. Will be imported using ureg.define in pagos.core
+# strings with unit definitions. Will be imported using ureg.define in pagos.old_core
 
 PAGOSUnits = {}
 

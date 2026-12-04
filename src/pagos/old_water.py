@@ -4,12 +4,12 @@ Functions for calculating the properties of water
 
 from __future__ import annotations
 
-from pagos.constants import (
+from pagos.old_constants import (
     DYCK_PESCHKE_95_COEFFS,
     GILL_82_COEFFS,
     SHARQAWY_10_COEFFS,
 )
-from pagos.core import PAGOSQuantity, mc_possible, unit_aware
+from pagos.old_core import PAGOSQuantity, mc_possible, unit_aware
 
 
 @unit_aware({"T": "degC", "S": "permille"}, "kg/m^3")

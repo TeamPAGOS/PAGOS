@@ -1,9 +1,9 @@
 import numpy as np
-from pagos.gas import calc_Ceq, abn
-from pagos.core import pQ
+from pagos.old_gas import calc_Ceq, abn
+from pagos.old_core import pQ
 import pandas as pd
 
-from pagos.core import set_warn_nonmult
+from pagos.old_core import set_warn_nonmult
 
 set_warn_nonmult(False)
 

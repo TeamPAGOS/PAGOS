@@ -13,7 +13,7 @@ from lmfit import Parameters, fit_report, minimize
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 
-from pagos.core import (
+from pagos.old_core import (
     PAGOSQuantity,
     _set_fast,
     begin_new_mc_cycle,
@@ -857,8 +857,8 @@ class TracerModel:
 # +++++++ TESTING ++++++++
 
 if __name__ == "__main__":
-    from pagos.gas import calc_Ceq, abn
-    from pagos.core import set_warn_nonmult
+    from pagos.old_gas import calc_Ceq, abn
+    from pagos.old_core import set_warn_nonmult
 
     set_warn_nonmult(False)
 

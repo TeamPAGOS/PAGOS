@@ -3,7 +3,7 @@ import ast
 
 import numpy as np
 
-from pagos.constants import (
+from pagos.old_constants import (
     ABUNDANCES,
     CFC_WARNERWEISS_85_COEFFS,
     EYRING_36_COEFFS,
@@ -19,8 +19,8 @@ from pagos.constants import (
     WANNINKHOF_92_SALTFACTOR_COEFFS,
     ArNeN2_HAMMEEMERSON_04_COEFFS,
 )
-from pagos.core import PAGOSQuantity, mc_possible, pQ, unit_aware
-from pagos.water import calc_kinvisc, calc_vappres
+from pagos.old_core import PAGOSQuantity, mc_possible, pQ, unit_aware
+from pagos.old_water import calc_kinvisc, calc_vappres
 
 PREDEFINED_GASES = ["He", "Ne", "Ar", "Kr", "Xe", "N2", "CFC11", "CFC12", "SF6"]
 

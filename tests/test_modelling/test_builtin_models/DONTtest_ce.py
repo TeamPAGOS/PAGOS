@@ -1,5 +1,5 @@
 from pagos.builtin_models import ce_model, ce
-from pagos.core import pQ
+from pagos.old_core import pQ
 
 
 def test_run_ce_with_floats():

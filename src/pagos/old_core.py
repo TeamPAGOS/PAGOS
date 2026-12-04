@@ -25,7 +25,7 @@ from pint.facets.nonmultiplicative.definitions import (
 )
 
 from pagos.exceptions import ConversionError, DifferentGasesError, NoUnitsToConvertError
-from pagos.units import PAGOSDimPatterns, PAGOSDims, PAGOSTransformations, PAGOSUnits
+from pagos.old_units import PAGOSDimPatterns, PAGOSDims, PAGOSTransformations, PAGOSUnits
 
 #    ┏━┓╻ ╻┏━┓┏┓╻╺┳╸╻╺┳╸╻ ╻         ┏━┓┏━╸┏━╸╻┏━┓╺┳╸┏━┓╻ ╻   ┏━┓╻ ╻┏━┓╺┳╸┏━╸┏┳┓
 #    ┃┓┃┃ ┃┣━┫┃┗┫ ┃ ┃ ┃ ┗┳┛   ╺╋╸   ┣┳┛┣╸ ┃╺┓┃┗━┓ ┃ ┣┳┛┗┳┛   ┗━┓┗┳┛┗━┓ ┃ ┣╸ ┃┃┃

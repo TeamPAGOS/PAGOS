@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pagos.core import pQ
+from pagos.old_core import pQ
 
 # gases json file
 with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases_file:

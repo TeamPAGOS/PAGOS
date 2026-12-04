@@ -1,4 +1,4 @@
-# Tests the possibly_iterable functionality from pagos.core.
+# Tests the possibly_iterable functionality from pagos.old_core.
 
 # WIP
 """import sys
@@ -31,7 +31,7 @@ def test_calc_Ceq_possibly_iterable():
     )
 
 
-# _possibly_iterable in pagos.core manipulates the global variable _ENABLE_POSSIT. If an exception
+# _possibly_iterable in pagos.old_core manipulates the global variable _ENABLE_POSSIT. If an exception
 # occurs while the program is inside a function decorated with @_possibly_iterable, then correcting
 # the offending error and running the program again could possibly run with a saved state of
 # _ENABLE_POSSIT, which can lead to a scary TypeError with the message "<function> got an
