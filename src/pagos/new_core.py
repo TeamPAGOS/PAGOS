@@ -435,11 +435,9 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             return node
 
         # A literal zero or NaN is valid in any units (see is_0_or_nan_literal): it
-        # simply takes the target units, without any conversion. It is frozen, so
-        # that visit_Constant does not reset it to dimensionless on the next cycle.
+        # simply takes the target units, without any conversion.
         if is_0_or_nan_literal(node):
             node.units = to_units
-            node.frozen = True
             return node
 
         node_units = node.units
@@ -492,10 +490,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         return super().generic_visit(node)
 
     def visit(self, node):
-
-        # if a node has been "frozen", it and its children can no longer be changed
-        if hasattr(node, "frozen") and node.frozen:
-            return node
 
         # assign parents to each node
         for child in ast.iter_child_nodes(node):
@@ -588,9 +582,8 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         """Evaluates a static global expression (see `is_static_global`) once.
 
         If the value is a quantity, returns an `ast.Constant` holding its magnitude,
-        with the quantity's units attached to the new node. The new node is frozen,
-        so later cycles leave it alone (in particular, `visit_Constant` does not
-        overwrite its units with dimensionless).
+        with the quantity's units attached to the new node (`visit_Constant` keeps
+        these units, as it only gives units to constants that have none yet).
 
         If the value is a plain number (e.g. `FACTOR = 2.5`, or `np.pi`), the same
         is done, with dimensionless units, as in Pint.
@@ -622,7 +615,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             literal = float(magnitude)
         new_node = ast.copy_location(ast.Constant(literal), node)
         new_node.units = units
-        new_node.frozen = True
         if hasattr(node, "parent"):
             new_node.parent = node.parent
         return new_node
@@ -1019,8 +1011,10 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         )
 
     def visit_Constant(self, node: ast.Constant):
-        # assign "dimensionless" to all constants
-        if isinstance(node.value, Number):
+        # Number literals are dimensionless, as in Pint. Only constants that have no
+        # units yet: inlined globals, conversion factors and literal zeros (see
+        # convert_node_units) already have the units they should keep.
+        if isinstance(node.value, Number) and node.units is UNASSIGNED:
             node.units = ureg.Unit("dimensionless")
         return self.generic_visit(node)
 
