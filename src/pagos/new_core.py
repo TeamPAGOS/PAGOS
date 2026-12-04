@@ -289,6 +289,10 @@ def rewrite_function(
     """
     _ast = copy.deepcopy(source_ast)
 
+    # Type annotations do not affect the calculation, so they are removed before
+    # rewriting (otherwise e.g. `T: float | PAGOSQuantity` would be evaluated)
+    _ast = RemoveAnnotations().visit(_ast)
+
     # Find the instances of when the function makes an assignment
     # from an external scope. These have to be artificially run
     # here so that the units associated with them can be recorded.
@@ -393,6 +397,31 @@ def execute_partial_tree(node: ast.AST, in_module: ast.AST, globs):
 def raise_error_if_invalid(obj):
     if isinstance(obj, pint.DimensionalityError):
         raise obj
+
+
+class RemoveAnnotations(ast.NodeTransformer):
+    """Removes type annotations from a function's AST:
+        `def f(T: float) -> float:`  ->  `def f(T):`
+        `x: float = a * b`           ->  `x = a * b`
+        `x: float`                   ->  `pass`
+    """
+
+    def visit_arg(self, node: ast.arg):
+        node.annotation = None
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        node.returns = None
+        return self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign):
+        # a declaration without a value does nothing at runtime, but cannot simply
+        # be deleted, as it may be the only statement in a block
+        if node.value is None:
+            return ast.copy_location(ast.Pass(), node)
+        return ast.copy_location(
+            ast.Assign(targets=[node.target], value=node.value), node
+        )
 
 
 class InitialLoadVisitor(ast.NodeTransformer):
@@ -632,11 +661,15 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         If the value is a plain number (e.g. `FACTOR = 2.5`, or `np.pi`), the same
         is done, with dimensionless units, as in Pint.
 
-        If the value is anything else (a module, a function, a dict, a bool...),
-        returns None, and the node is left as it is.
+        If the value is anything else (a module, a function, a class, a dict, a
+        bool...), returns None, and the node is left as it is.
         """
         value = eval(ast.unparse(node), self.func.__globals__)
-        if hasattr(value, "magnitude") and hasattr(value, "units"):
+        # a quantity: an instance with magnitude and units. (The class PAGOSQuantity
+        # itself also has these attributes, as properties, e.g. when it appears in a
+        # type annotation like `T: float | PAGOSQuantity`; it is not a quantity.)
+        is_quantity = hasattr(value, "magnitude") and hasattr(value, "units")
+        if is_quantity and not isinstance(value, type):
             magnitude, units = value.magnitude, value.units
         elif isinstance(value, Real) and not isinstance(value, bool):
             magnitude, units = value, ureg.dimensionless

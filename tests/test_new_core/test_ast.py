@@ -7,7 +7,7 @@ from pint import DimensionalityError
 from pytest import approx, raises
 
 from pagos.new_core import unit_aware, unit_lookup
-from pagos.new_units import pQ
+from pagos.new_units import PAGOSQuantity, pQ
 from pagos.visast_util import visualise
 
 # global constants, used to test that they are inlined into rewritten functions
@@ -344,6 +344,25 @@ def test_AST_with_argument_without_units_passed_to_unit_aware_function_raises():
             return inner_speed(a, b)
 
 
+def test_AST_with_class_in_type_annotation():
+    @unit_aware({"a": "kg"}, "g")
+    def myfunc34(a: float | PAGOSQuantity) -> PAGOSQuantity:
+        return a
+
+    # PAGOSQuantity (the class) is not mistaken for a quantity to inline
+    assert myfunc34.fast(1) == approx(1000)
+
+
+def test_AST_with_annotated_assignment():
+    @unit_aware({"a": "kg", "b": "g"}, "g")
+    def myfunc35(a, b):
+        x: float = a + b
+        return x
+
+    # the annotation is removed, so x gets units like in a normal assignment
+    assert myfunc35.fast(1, 2) == approx(1002)
+
+
 def test_AST_with_unary_minus():
     @unit_aware({"a": "kJ", "b": "J"}, "")
     def myfunc10(a, b):
@@ -445,6 +464,8 @@ if __name__ == "__main__":
     test_AST_with_numpy_constant()
     test_AST_with_integer_global_as_index()
     test_AST_with_argument_without_units_passed_to_unit_aware_function_raises()
+    test_AST_with_class_in_type_annotation()
+    test_AST_with_annotated_assignment()
     test_AST_with_unary_minus()
     test_AST_with_quantity_written_inside_function()
     test_gas_dependent_function_is_specialised_per_gas()
