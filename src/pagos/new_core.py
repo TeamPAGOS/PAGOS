@@ -910,9 +910,8 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 )
 
                 # we also convert the input units to those accepted by the unit_aware_function
-                units_to_func_as_list = list(
-                    get_unit_aware_function_info(called_name)[0].values()
-                )
+                called_input_units = get_unit_aware_function_info(called_name)[0]
+                units_to_func_as_list = list(called_input_units.values())
                 # TODO: check if this works with keyword arguments!!!
                 for i, u in enumerate(units_to_func_as_list):
                     # arguments left out of the call (default values) are not converted
@@ -921,6 +920,18 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                     # arguments without units (None), e.g. the gas, are not converted
                     if u is None:
                         continue
+                    # a value without units cannot be converted to the units the
+                    # called function expects, e.g. an argument declared as None here
+                    if node.args[i].units is None:
+                        parameter = list(called_input_units)[i]
+                        raise TypeError(
+                            f"Cannot call {called_name} from {self.func.__name__}: "
+                            f"its argument `{parameter}` expects units of "
+                            f"{format_units(u)}, but "
+                            f"`{ast.unparse(node.args[i])}` has no units. If it is "
+                            f"an argument of {self.func.__name__}, declare its units "
+                            f"in the decorator."
+                        )
                     node.args[i] = self.convert_node_units(
                         node.args[i], specialise_units(u, self.gas)
                     )

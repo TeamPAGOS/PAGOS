@@ -1,6 +1,7 @@
 from pint.testing import assert_allclose, assert_equal
 
-from pagos.core import pQ, set_warn_nonmult
+from pagos.core import set_warn_nonmult
+from pagos.new_units import pQ
 from pagos.new_gas import calc_Ceq
 
 

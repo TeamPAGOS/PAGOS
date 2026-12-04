@@ -335,6 +335,15 @@ def test_AST_with_integer_global_as_index():
     assert myfunc31.fast() == approx(60)
 
 
+def test_AST_with_argument_without_units_passed_to_unit_aware_function_raises():
+    with raises(TypeError):
+
+        # inner_speed expects `a` in m, but `a` is declared without units here
+        @unit_aware({"a": None, "b": "s^-1"}, "km/hr")
+        def myfunc33(a, b):
+            return inner_speed(a, b)
+
+
 def test_AST_with_unary_minus():
     @unit_aware({"a": "kJ", "b": "J"}, "")
     def myfunc10(a, b):
@@ -435,6 +444,7 @@ if __name__ == "__main__":
     test_AST_with_plain_number_global()
     test_AST_with_numpy_constant()
     test_AST_with_integer_global_as_index()
+    test_AST_with_argument_without_units_passed_to_unit_aware_function_raises()
     test_AST_with_unary_minus()
     test_AST_with_quantity_written_inside_function()
     test_gas_dependent_function_is_specialised_per_gas()

@@ -212,24 +212,32 @@ def __calc_Cstar_HE04(gas, T: float, S: float) -> float:
     return Cstar
 
 
-"""@unit_aware(
-    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": None}, "mol_g/kg"
+@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
+def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
+            return __calc_Cstar_J19(gas, T, S)
+        case "CFC11" | "CFC12":
+            return __calc_Cstar_WW85(gas, T, S, ab)
+        case "SF6":
+            return __calc_Cstar_B02(gas, T, S, ab)
+        case "N2":
+            return __calc_Cstar_HE04(gas, T, S)
+    raise NotImplementedError(f"C* calculation not implemented for {gas}")
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg",
 )
-def __calc_Ceq(
-    gas,
-    T: float,
-    S: float,
-    p: float,
-    ab="default",
-) -> float:
+def calc_Ceq(gas, T: float, S: float, p: float, ab: float | str = "default") -> float:
     # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
     e_w = new_calc_vappres(T).to("atm")
-    # calculation of C*, the gas solubility/water-side concentration expressed in units of mol/kg
-    Cstar = gas.calc_Cstar(T, S, ab)
-    # factor to account for pressure
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
     pref = (p - e_w) / (PAT - e_w)
 
-    return pref * Cstar"""
+    return pref * Cstar
 
 
 if __name__ == "__main__":
