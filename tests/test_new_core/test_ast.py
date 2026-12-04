@@ -363,6 +363,66 @@ def test_AST_with_annotated_assignment():
     assert myfunc35.fast(1, 2) == approx(1002)
 
 
+# Calls to unit-aware functions are recognised by the units stored on the function,
+# not by its name. Helpers at module level (see inner_speed).
+aliased_speed = inner_speed
+
+
+def make_length_function(units_out):
+    @unit_aware({"a": "m"}, units_out)
+    def length(a):
+        return a
+
+    return length
+
+
+# two different functions, both called `length`
+length_in_cm = make_length_function("cm")
+length_in_m = make_length_function("m")
+
+
+@unit_aware({"S": "permille", "T": "degC"}, "permille")
+def salinity_with_reordered_units(T, S):
+    return S
+
+
+def test_AST_with_aliased_unit_aware_function():
+    @unit_aware({"a": "km", "b": "s^-1"}, "m/s")
+    def myfunc36(a, b):
+        return aliased_speed(a, b)
+
+    # 1 km * 2 /s = 2000 m/s
+    assert myfunc36.fast(1, 2) == approx(2000)
+
+
+def test_AST_with_unit_aware_functions_with_the_same_name():
+    @unit_aware({"a": "m"}, "m")
+    def myfunc37(a):
+        return length_in_cm(a)
+
+    # 1 m: length_in_cm returns 100 (cm), converted back to 1 m
+    assert myfunc37.fast(1) == approx(1)
+
+
+def test_AST_with_keyword_arguments_to_unit_aware_function():
+    @unit_aware({"a": "km", "b": "s^-1"}, "m/s")
+    def myfunc38(a, b):
+        return inner_speed(b=b, a=a)
+
+    # a is converted from km to m, although it is passed by keyword
+    assert myfunc38.fast(1, 2) == approx(2000)
+
+
+def test_AST_with_decorator_units_in_different_order_than_parameters():
+    @unit_aware({"T": "K", "S": "percent"}, "permille")
+    def myfunc39(T, S):
+        return salinity_with_reordered_units(T, S)
+
+    # S is paired with the parameter S (not with the second entry of the
+    # decorator's dict): 3.5 percent = 35 permille
+    assert myfunc39.fast(283.15, 3.5) == approx(35)
+
+
 def test_AST_with_unary_minus():
     @unit_aware({"a": "kJ", "b": "J"}, "")
     def myfunc10(a, b):
@@ -466,6 +526,10 @@ if __name__ == "__main__":
     test_AST_with_argument_without_units_passed_to_unit_aware_function_raises()
     test_AST_with_class_in_type_annotation()
     test_AST_with_annotated_assignment()
+    test_AST_with_aliased_unit_aware_function()
+    test_AST_with_unit_aware_functions_with_the_same_name()
+    test_AST_with_keyword_arguments_to_unit_aware_function()
+    test_AST_with_decorator_units_in_different_order_than_parameters()
     test_AST_with_unary_minus()
     test_AST_with_quantity_written_inside_function()
     test_gas_dependent_function_is_specialised_per_gas()

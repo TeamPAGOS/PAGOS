@@ -24,22 +24,12 @@ from pagos.new_units import pQ, ureg
 visualise.graph = visast_util.graph
 
 
-# Register of unit aware functions
-REGISTERED_UNIT_AWARE_FUNCTIONS: dict[str, tuple[dict | None, str | None]] = {}
-
-
-def register_unit_aware_function(
-    func_name: str, in_args_units: dict | None, out_units: str | None
-) -> None:
-    REGISTERED_UNIT_AWARE_FUNCTIONS[func_name] = (in_args_units, out_units)
-
-
-def is_function_unit_aware(func_name: str) -> bool:
-    return func_name in REGISTERED_UNIT_AWARE_FUNCTIONS
-
-
-def get_unit_aware_function_info(func_name: str) -> tuple[dict | None, str | None]:
-    return REGISTERED_UNIT_AWARE_FUNCTIONS[func_name]
+def is_unit_aware(obj) -> bool:
+    """Checks whether `obj` is a function decorated with @unit_aware or @unit_lookup
+    (its normal-mode or its fast version): these carry their units as attributes
+    (see parse_and_store_units).
+    """
+    return hasattr(obj, "default_units_in") and hasattr(obj, "units_out")
 
 
 def get_units(obj, ureg: pint.UnitRegistry, none_when_not_found: bool = False):
@@ -76,11 +66,17 @@ def get_units_recursive(
     return units
 
 
-def parse_and_register_units(
+def parse_and_store_units(
     func: Callable, default_units_in: dict | None, units_out: str | list | None
 ) -> tuple[dict | None, pint.Unit | list | None]:
     """Turns the unit strings given to a decorator (@unit_aware or @unit_lookup) into
-    pint Units, and adds `func` to the register of unit aware functions.
+    pint Units, and stores them on `func` as the attributes `default_units_in` and
+    `units_out`.
+
+    Storing them on the function itself (rather than in a register by name) means
+    that the rewriter finds them however the function is called: by its own name,
+    under an alias (`import ... as ...`), or as `module.function`. functools.wraps
+    copies these attributes onto the normal-mode and fast versions of the function.
 
     Args:
         func (Callable): decorated function
@@ -107,8 +103,8 @@ def parse_and_register_units(
     else:
         output_units = ureg.Unit(units_out)
 
-    # add function's details to register of unit aware functions
-    register_unit_aware_function(func.__name__, input_arguments_units, output_units)
+    func.default_units_in = input_arguments_units
+    func.units_out = output_units
 
     return input_arguments_units, output_units
 
@@ -164,7 +160,7 @@ def unit_lookup(units_out: str | list):
         # The arguments of a lookup (e.g. a gas name) never have units, hence {}.
         # (The gas argument needs no marker: gas dependence is detected from the
         # parameter name, and the gas is read from the call with signature.bind.)
-        input_units, output_units = parse_and_register_units(func, {}, units_out)
+        input_units, output_units = parse_and_store_units(func, {}, units_out)
         signature = inspect.signature(func)
 
         # fast mode: bare magnitudes, computed once per set of arguments
@@ -327,12 +323,15 @@ def rewrite_function(
     exec(ast.unparse(_ast), func.__globals__, defined)
     new_func = defined[func.__name__]
     new_func.ast = _ast
+    # give the rewritten function the same attributes as the original (e.g. its
+    # units), so that functions calling it can also find them
+    new_func.__dict__.update(func.__dict__)
     return new_func
 
 
 def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
     def _unit_aware(func: Callable):
-        input_units, output_units = parse_and_register_units(
+        input_units, output_units = parse_and_store_units(
             func, default_units_in, units_out
         )
 
@@ -401,9 +400,9 @@ def raise_error_if_invalid(obj):
 
 class RemoveAnnotations(ast.NodeTransformer):
     """Removes type annotations from a function's AST:
-        `def f(T: float) -> float:`  ->  `def f(T):`
-        `x: float = a * b`           ->  `x = a * b`
-        `x: float`                   ->  `pass`
+    `def f(T: float) -> float:`  ->  `def f(T):`
+    `x: float = a * b`           ->  `x = a * b`
+    `x: float`                   ->  `pass`
     """
 
     def visit_arg(self, node: ast.arg):
@@ -610,7 +609,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         """
         # a global name, as long as no argument or local variable shadows it
         if isinstance(node, ast.Name):
-            arguments = get_unit_aware_function_info(self.func.__name__)[0] or {}
+            arguments = inspect.signature(self.func).parameters
             return (
                 node.id in self.func.__globals__
                 and node.id not in arguments
@@ -731,15 +730,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                         node.units = self.local_variables[node.id]
 
             # 1.d: arguments to the function
-            elif (
-                is_function_unit_aware(self.func.__name__)
-                and node.id in get_unit_aware_function_info(self.func.__name__)[0]
-            ):
-                node.units = get_unit_aware_function_info(self.func.__name__)[0][
-                    node.id
-                ]
+            elif node.id in (self.func.default_units_in or {}):
                 # generic argument units (e.g. mol_g) are made specific to the gas
-                node.units = specialise_units(node.units, self.gas)
+                node.units = specialise_units(
+                    self.func.default_units_in[node.id], self.gas
+                )
 
         return self.generic_visit(node)
 
@@ -905,28 +900,26 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             #                         ...
             #                         -> arg node n
 
-            # The function may be unit-aware itself (@unit_aware or @unit_lookup): then
-            # we just take the output units. After the first cycle the call has been
-            # changed to `name.fast(...)` (see below), so we recognise both forms.
-            called_name = None
-            if isinstance(node.func, ast.Name):
-                called_name = node.func.id
-            elif (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "fast"
-                and isinstance(node.func.value, ast.Name)
-            ):
-                called_name = node.func.value.id
+            # The function may be unit-aware itself (@unit_aware or @unit_lookup). We
+            # find out by evaluating the called expression, and looking for the units
+            # that the decorators store on the function. Evaluation is performed so
+            # that not only functions but also their aliases, .fast attributes and
+            # calls through a module (module.function) work. Only static expressions
+            # are evaluated, so nothing is called here.
+            called = None
+            if self.is_static_global(node.func):
+                called = eval(ast.unparse(node.func), self.func.__globals__)
 
-            if called_name is not None and is_function_unit_aware(called_name):
+            if is_unit_aware(called):
                 # Call the fast version of the function, not the function itself.
                 # The function itself is the normal-mode version: it returns
                 # quantities. Inside this rewritten (fast) function, all values must
                 # stay bare magnitudes, so a quantity must never come back from a
                 # call. The fast version takes and returns bare magnitudes in the
                 # declared units, which are exactly the units we assign to this node
-                # and convert the arguments to below.
-                if isinstance(node.func, ast.Name):
+                # and convert the arguments to below. (Only the normal-mode version
+                # has `.fast`; after the first cycle we are already calling `.fast`.)
+                if hasattr(called, "fast"):
                     load = ast.Load()
                     load.units = UNASSIGNED
                     fast_attribute = ast.Attribute(
@@ -938,35 +931,32 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 # output units of the called function, made specific to a gas if
                 # they are generic. NB: this assumes the called function is called
                 # with the same gas as this one.
-                node.units = specialise_units(
-                    get_unit_aware_function_info(called_name)[1], self.gas
-                )
+                node.units = specialise_units(called.units_out, self.gas)
 
-                # we also convert the input units to those accepted by the unit_aware_function
-                called_input_units = get_unit_aware_function_info(called_name)[0]
-                units_to_func_as_list = list(called_input_units.values())
-                # TODO: check if this works with keyword arguments!!!
-                for i, u in enumerate(units_to_func_as_list):
-                    # arguments left out of the call (default values) are not converted
-                    if i >= len(node.args):
-                        break
-                    # arguments without units (None), e.g. the gas, are not converted
-                    if u is None:
-                        continue
-                    # a value without units cannot be converted to the units the
-                    # called function expects, e.g. an argument declared as None here
-                    if node.args[i].units is None:
-                        parameter = list(called_input_units)[i]
-                        raise TypeError(
-                            f"Cannot call {called_name} from {self.func.__name__}: "
-                            f"its argument `{parameter}` expects units of "
-                            f"{format_units(u)}, but "
-                            f"`{ast.unparse(node.args[i])}` has no units. If it is "
-                            f"an argument of {self.func.__name__}, declare its units "
-                            f"in the decorator."
+                # Convert the arguments to the units the called function expects.
+                # Each argument is paired with its parameter by name, using the
+                # called function's signature: positional arguments by their
+                # position, keyword arguments by their keyword.
+                parameter_names = list(inspect.signature(called).parameters)
+                for i, arg in enumerate(node.args):
+                    if isinstance(arg, ast.Starred):
+                        raise NotImplementedError(
+                            f"Cannot convert `{ast.unparse(arg)}` in "
+                            f"{self.func.__name__}: *args cannot be passed to the "
+                            f"unit-aware function {called.__name__}."
                         )
-                    node.args[i] = self.convert_node_units(
-                        node.args[i], specialise_units(u, self.gas)
+                    node.args[i] = self.convert_argument(
+                        arg, parameter_names[i], called
+                    )
+                for keyword in node.keywords:
+                    if keyword.arg is None:
+                        raise NotImplementedError(
+                            f"Cannot convert `**{ast.unparse(keyword.value)}` in "
+                            f"{self.func.__name__}: **kwargs cannot be passed to "
+                            f"the unit-aware function {called.__name__}."
+                        )
+                    keyword.value = self.convert_argument(
+                        keyword.value, keyword.arg, called
                     )
 
             # otherwise it might be the .to() method, which also has assigned units
@@ -1005,6 +995,31 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 self.handle_numpy_function(node)
 
         return self.generic_visit(node)
+
+    def convert_argument(self, arg: ast.AST, parameter: str, called) -> ast.AST:
+        """Converts an argument of a call to a unit-aware function to the units that
+        function expects for `parameter`.
+
+        Args:
+            arg (ast.AST): the argument in the call
+            parameter (str): name of the parameter of `called` it is passed to
+            called: the called unit-aware function
+        """
+        u = (called.default_units_in or {}).get(parameter)
+        # parameters without units (None or not declared), e.g. the gas, are not
+        # converted
+        if u is None:
+            return arg
+        # a value without units cannot be converted to the units the called
+        # function expects, e.g. an argument declared as None here
+        if arg.units is None:
+            raise TypeError(
+                f"Cannot call {called.__name__} from {self.func.__name__}: "
+                f"its argument `{parameter}` expects units of {format_units(u)}, "
+                f"but `{ast.unparse(arg)}` has no units. If it is an argument of "
+                f"{self.func.__name__}, declare its units in the decorator."
+            )
+        return self.convert_node_units(arg, specialise_units(u, self.gas))
 
     def method_to_numpy_function(self, node: ast.Call) -> ast.Call:
         """Rewrites a method call as the equivalent NumPy function call, e.g.
@@ -1249,9 +1264,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         ret_node = copy.copy(node)
         ur = node.value.units
         # declared output units, made specific to the gas if they are generic
-        uo = specialise_units(
-            get_unit_aware_function_info(self.func.__name__)[1], self.gas
-        )
+        uo = specialise_units(self.func.units_out, self.gas)
         if ur != uo and ur is not UNASSIGNED and uo is not None:
             ur_as_container: UnitsContainer = ur._units
             uo_as_container: UnitsContainer = uo._units

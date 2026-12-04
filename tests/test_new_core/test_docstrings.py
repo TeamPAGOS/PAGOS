@@ -17,7 +17,7 @@ import inspect
 import pytest
 
 from pagos import new_gas, new_water
-from pagos.new_core import get_unit_aware_function_info, unit_aware
+from pagos.new_core import unit_aware
 from pagos.new_units import ureg
 
 # 1) units sections added by the decorators
@@ -123,7 +123,7 @@ def to_units(text: str):
     "f", decorated_functions_with_units_section(), ids=lambda f: f.__name__
 )
 def test_hand_written_units_match_decorator(f):
-    declared_in, declared_out = get_unit_aware_function_info(f.__name__)
+    declared_in, declared_out = f.default_units_in, f.units_out
     units_in, units_out = parse_units_section(f.__wrapped__.__doc__)
 
     # every argument with units is documented, with the same units (arguments
