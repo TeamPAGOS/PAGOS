@@ -1,7 +1,7 @@
 from pint.testing import assert_allclose, assert_equal
 
-from pagos.core import pQ, set_warn_nonmult
-from pagos.gas import calc_Cstar
+from pagos.new_gas import calc_Cstar
+from pagos.new_units import pQ
 from pagos.visast_util import visualise
 
 
@@ -25,5 +25,6 @@ def test_calc_Cstar_with_mixed_args():
 
 
 if __name__ == "__main__":
-    visualise.graph(calc_Cstar.ast)
     test_calc_Cstar_with_float_args()
+    # calc_Cstar is gas-dependent: its He version only exists after a call with "He"
+    visualise.graph(calc_Cstar.fast.specialised["He"].ast)
