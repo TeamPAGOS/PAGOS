@@ -13,17 +13,8 @@ from lmfit import Parameters, fit_report, minimize
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 
-from pagos.old_core import (
-    PAGOSQuantity,
-    _set_fast,
-    begin_new_mc_cycle,
-    end_mc_cycle,
-    end_of_first_mc_cycle_pass,
-    is_first_mc_pass,
-    pQ,
-    set_mc,
-    unit_aware,
-)
+from pagos.core import unit_aware
+from pagos.old_core import PAGOSQuantity, pQ
 
 rng = np.random.default_rng()
 
@@ -152,53 +143,62 @@ class TracerModel:
             model_function (Callable): function representing the model
             default_units_in (dict | None): units of the input arguments to `model_function` to be **assumed** if none are explicitly given.
                 Must be in the same order as the arguments to `model_function`.
-                If `None`, then tries to proceed assuming that `model_function` is already wrapped with `unit_aware`.
-            default_units_out (str): the units which the output of `model_function` should be **converted to**
+                If `None`, the units of an already `@unit_aware` `model_function` are used.
+            default_units_out (str | None): the units which the output of `model_function` should be **converted to**.
+                If `None`, the units of an already `@unit_aware` `model_function` are used.
+                If `model_function` is already `@unit_aware` and either units argument is given,
+                they override the decorator's units.
 
         Raises:
             TypeError: if default_units_in is not a dictionary or None
-            ValueError: if default_units_in does not have one entry for every argument to model_function (except the tracer)
+            ValueError: if default_units_in does not have one entry for every argument to model_function (except the tracer),
+                or if `model_function` is not `@unit_aware` and either units argument is None
         """
 
         # check type of default_units_in
         if not isinstance(default_units_in, (dict)) and default_units_in is not None:
             raise TypeError("default_units_in must be a dictionary or None")
 
-        # set instance variables
-
         # list of parameters in the model function's signature
         self.modelfunc_params = list(signature(model_function).parameters)
 
+        # if default_units_in did not include None at the start for the
+        # tracer parameter, add this in here
         if default_units_in is not None:
-            # if default_units_in argument did not include None
-            # at the start for the tracer parameter, add this in here
             if len(default_units_in) == len(self.modelfunc_params) - 1:
-                self.default_units_in = {
-                    self.modelfunc_params[0]: None
-                } | default_units_in
-            elif len(default_units_in) == len(self.modelfunc_params):
-                self.default_units_in = default_units_in
-            else:
+                default_units_in = {self.modelfunc_params[0]: None} | default_units_in
+            elif len(default_units_in) != len(self.modelfunc_params):
                 raise ValueError(
                     "default_units_in should have one entry for every argument to model_function (except the tracer)."
                 )
-        else:
-            try:
-                self.default_units_in = model_function.default_units_in
-            except AttributeError:
-                self.default_units_in = None
 
-        if default_units_out is None:
-            try:
-                self.default_units_out = model_function.units_out
-            except AttributeError:
-                self.default_units_out = None
+        # Only the normal-mode version of a decorated function has `.fast`. (The units
+        # attributes alone are not enough: decorating also sets them on the original.)
+        if hasattr(model_function, "fast"):
+            # No units given: use the model function as it is.
+            # Units given: they override the decorator's. The original, undecorated
+            # function is decorated again; units not given are taken from the decorator.
+            if default_units_in is not None or default_units_out is not None:
+                if default_units_in is None:
+                    default_units_in = model_function.default_units_in
+                if default_units_out is None:
+                    default_units_out = model_function.units_out
+                model_function = unit_aware(default_units_in, default_units_out)(
+                    model_function.__wrapped__
+                )
         else:
-            self.default_units_out = default_units_out
+            if default_units_in is None or default_units_out is None:
+                raise ValueError(
+                    "model_function is not decorated with @unit_aware, so both default_units_in and default_units_out must be given."
+                )
+            model_function = unit_aware(default_units_in, default_units_out)(
+                model_function
+            )
 
-        self.model_function = unit_aware(self.default_units_in, self.default_units_out)(
-            model_function
-        )
+        self.model_function = model_function
+        # the units, as pint Units, are stored on the unit-aware function
+        self.default_units_in = model_function.default_units_in
+        self.default_units_out = model_function.units_out
 
         # initialisation of objective function which will be used for fitting
         def objfunc(
@@ -222,19 +222,14 @@ class TracerModel:
             # unpack parameters
             regr_dict = regressors.valuesdict()
 
+            # the fast version takes and returns bare magnitudes, in the default units
             mod_tr = np.array(
-                [self.model_function(tr, **regr_dict).value for tr in tracers]
+                [self.model_function.fast(tr, **regr_dict) for tr in tracers]
             )
             if obs_tr_errs is not None:
                 norm_resid = (mod_tr - obs_tr) / obs_tr_errs
             else:
                 norm_resid = mod_tr - obs_tr
-
-            if is_first_mc_pass():
-                # at the end of the first call of the objective function,
-                # we convert the stored list of MC factors into a cycle
-                # and activate fast calculations
-                end_of_first_mc_cycle_pass()
 
             if logs:
                 for i, t in enumerate(tracers):
@@ -370,10 +365,6 @@ class TracerModel:
                 k, regressors_to_fit[k], vary=True, min=_min, max=_max
             )
 
-        # begin a new Monte Carlo cycle - all calls to the objective function should repeat the same MC variations
-        # otherwise the objective function can never be minimised!
-        begin_new_mc_cycle()
-
         fitted = self._fit(
             regr_params_object,
             tracers,
@@ -381,8 +372,6 @@ class TracerModel:
             obs_tr_errs,
             logs,
         )
-
-        end_mc_cycle()
 
         return fitted
 
@@ -445,7 +434,6 @@ class TracerModel:
 
         # prepare mc variations around the values for the tracers and fixed regressors, if Monte Carlo should be performed
         if nmc:
-            set_mc(True)
             # varying each (t x s) tracer-sample pairs, nmc times, to get a cube with (t x s x nmc) entries
             if tracer_errs_matrix is not None:
                 tracer_obs_cubematrix = np.tile(
@@ -521,8 +509,6 @@ class TracerModel:
                         )
                         overflow_error_exceptions += 1
 
-            set_mc(False)
-            _set_fast(False)
             success_rate = (
                 100
                 - (value_error_exceptions + overflow_error_exceptions)
