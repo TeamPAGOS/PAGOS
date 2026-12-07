@@ -121,8 +121,10 @@ def specialise_units(units, gas: str | None):
     return ureg.Quantity.change_generic_units_to_specific(units, gas)
 
 
-def to_magnitudes(value, units: pint.Unit | list, gas: str | None):
-    """Converts `value` to `units` and returns its bare magnitude.
+def lookup_result_to_magnitudes(value, units: pint.Unit | list, gas: str | None):
+    """Converts the result of a @unit_lookup accessor, `value`, to `units` and returns
+    its bare magnitude. The accessor runs with pint, so its result should have units:
+    a bare number is treated as dimensionless.
 
     `value` may be a quantity, a plain number (treated as dimensionless), or a list or
     tuple of these. In the list case, `units` must be a list of the same length, and
@@ -134,12 +136,23 @@ def to_magnitudes(value, units: pint.Unit | list, gas: str | None):
             raise ValueError(
                 f"Got {len(value)} values but {len(units)} output units: {value}"
             )
-        return [to_magnitudes(v, u, gas) for v, u in zip(value, units)]
+        return [lookup_result_to_magnitudes(v, u, gas) for v, u in zip(value, units)]
 
     units = specialise_units(units, gas)
     if not hasattr(value, "units"):
         value = ureg.Quantity(value, "dimensionless")
     return value.to(units).magnitude
+
+
+def convert_and_get_magnitude(value, units, gas: str | None = None):
+    """The magnitude of `value` in `units`. A quantity is converted to `units` (generic
+    gas units made specific to `gas` first). Anything else, e.g. a bare number, is
+    assumed to already be in `units` and is returned unchanged, as is everything when
+    `units` is None.
+    """
+    if units is None or not hasattr(value, "units"):
+        return value
+    return value.to(specialise_units(units, gas)).magnitude
 
 
 def unit_lookup(units_out: str | list):
@@ -168,7 +181,7 @@ def unit_lookup(units_out: str | list):
         @functools.wraps(func)
         def lookup(*args, **kwargs):
             gas = signature.bind(*args, **kwargs).arguments.get("gas")
-            return to_magnitudes(func(*args, **kwargs), output_units, gas)
+            return lookup_result_to_magnitudes(func(*args, **kwargs), output_units, gas)
 
         # normal mode: the same values, as quantities
         return add_unit_layer(func, lookup, input_units, output_units)
@@ -177,9 +190,9 @@ def unit_lookup(units_out: str | list):
 
 
 def to_quantities(magnitudes, units, gas: str | None):
-    """The opposite of `to_magnitudes`: attaches `units` to bare magnitudes. Lists are
-    handled element by element. Generic gas units are made specific to `gas`, if provided.
-    If `units` is None, the magnitudes are returned unchanged.
+    """Attaches `units` to bare magnitudes. Lists are handled element by element.
+    Generic gas units are made specific to `gas`, if provided. If `units` is None, the
+    magnitudes are returned unchanged.
 
     Args:
         magnitudes: magnitude or (nested) list of magnitudes to which to attach units
@@ -216,8 +229,7 @@ def add_unit_layer(
         gas = bound.arguments.get("gas")
         for name, value in bound.arguments.items():
             units = (input_units or {}).get(name)
-            if units is not None and hasattr(value, "units"):
-                bound.arguments[name] = value.to(specialise_units(units, gas)).magnitude
+            bound.arguments[name] = convert_and_get_magnitude(value, units, gas)
         return to_quantities(fast(*bound.args, **bound.kwargs), output_units, gas)
 
     normal.__doc__ = add_units_to_docstring(func.__doc__, input_units, output_units)
@@ -921,9 +933,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             if hasattr(called, "fast"):
                 load = ast.Load()
                 load.units = UNASSIGNED
-                fast_attribute = ast.Attribute(
-                    value=node.func, attr="fast", ctx=load
-                )
+                fast_attribute = ast.Attribute(value=node.func, attr="fast", ctx=load)
                 fast_attribute.units = UNASSIGNED
                 node.func = ast.copy_location(fast_attribute, node.func)
 
@@ -944,9 +954,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                         f"{self.func.__name__}: *args cannot be passed to the "
                         f"unit-aware function {called.__name__}."
                     )
-                node.args[i] = self.convert_argument(
-                    arg, parameter_names[i], called
-                )
+                node.args[i] = self.convert_argument(arg, parameter_names[i], called)
             for keyword in node.keywords:
                 if keyword.arg is None:
                     raise NotImplementedError(

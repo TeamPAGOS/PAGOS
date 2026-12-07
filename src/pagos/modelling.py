@@ -13,8 +13,13 @@ from lmfit import Parameters, fit_report, minimize
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 
-from pagos.core import unit_aware
-from pagos.old_core import PAGOSQuantity, pQ
+from pagos.core import (
+    convert_and_get_magnitude,
+    format_units,
+    specialise_units,
+    unit_aware,
+)
+from pagos.units import PAGOSQuantity, pQ, ureg
 
 rng = np.random.default_rng()
 
@@ -125,6 +130,44 @@ class FitDataFrameResult:
             plt.show()
         else:
             raise NotImplementedError()
+
+
+def _convert_column(
+    values: np.ndarray,
+    errors: np.ndarray | None,
+    units_column: np.ndarray,
+    to_units,
+    gas: str | None = None,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Converts one column of data, and its errors, to `to_units`, and returns the
+    magnitudes as (values, errors).
+
+    Args:
+        values (np.ndarray): values of each sample
+        errors (np.ndarray | None): errors of each sample, or None
+        units_column (np.ndarray): units of each sample, as text. Samples with the
+            same units are converted together.
+        to_units: units to convert to
+        gas (str | None): generic gas units (e.g. mol_g), in `to_units` or in the
+            data, are made specific to this gas
+
+    Errors are converted as differences, (value + error) - value, so that units with
+    an offset convert correctly: an error of 1 K is an error of 1 °C, not -272.15 °C.
+    """
+    values = values.copy()
+    errors = None if errors is None else errors.copy()
+    to_units = specialise_units(to_units, gas)
+    for units in np.unique(units_column):
+        rows = units_column == units
+        from_units = specialise_units(ureg.Unit(units), gas)
+        converted = pQ(values[rows], from_units).to(to_units).magnitude
+        if errors is not None:
+            errors[rows] = (
+                pQ(values[rows] + errors[rows], from_units).to(to_units).magnitude
+                - converted
+            )
+        values[rows] = converted
+    return values, errors
 
 
 class TracerModel:
@@ -336,14 +379,12 @@ class TracerModel:
             # This is unnecessary if the data came from the method fit_dataframe, hence the
             # if statement
             fixed_regressors = {
-                k: pQ(fixed_regressors[k], self.default_units_in[k]).value
-                if isinstance(fixed_regressors[k], (PAGOSQuantity, Number))
-                else fixed_regressors[k]
-                for k in fixed_regressors
+                k: convert_and_get_magnitude(v, self.default_units_in[k])
+                for k, v in fixed_regressors.items()
             }
             regressors_to_fit = {
-                k: pQ(regressors_to_fit[k], self.default_units_in[k]).value
-                for k in regressors_to_fit
+                k: convert_and_get_magnitude(v, self.default_units_in[k])
+                for k, v in regressors_to_fit.items()
             }
 
         # turn regressors dictionary into Parameters object (passed into minimize())
@@ -408,8 +449,8 @@ class TracerModel:
 
         # convert initial guesses for regressors to fit to default_units_in
         regressors_to_fit = {
-            k: pQ(regressors_to_fit[k], self.default_units_in[k]).value
-            for k in regressors_to_fit
+            k: convert_and_get_magnitude(v, self.default_units_in[k])
+            for k, v in regressors_to_fit.items()
         }
 
         # set up logging object if desired
@@ -584,7 +625,8 @@ class TracerModel:
 
         tracer_obs_matrix = np.empty((n_tracers, n_samples), dtype=np.float64)
         tracer_errs_matrix = np.empty((n_tracers, n_samples), dtype=np.float64)
-        tracer_units_matrix = np.empty((n_tracers, n_samples), dtype=object)
+        # units of each tracer's samples, as text; None if there is no units column
+        tracer_units: list[np.ndarray | None] = [None] * n_tracers
 
         # the fixed regressors are the parameters which are not fitted, and are also not the tracer parameter (hence [1:])
         fixed_regressors = [
@@ -592,7 +634,7 @@ class TracerModel:
         ]
         obs_foreach_fixed_regressor: dict[str, np.typing.NDArray[np.float64]] = {}
         errs_foreach_fixed_regressor: dict[str, np.typing.NDArray[np.float64]] = {}
-        units_foreach_fixed_regressor: dict[str, np.typing.NDArray[np.str_]] = {}
+        units_foreach_fixed_regressor: dict[str, np.ndarray | None] = {}
         headers = data.columns.to_list()
 
         (
@@ -670,11 +712,7 @@ class TracerModel:
                 # -1 will be interpreted later as "set to None"
                 tracer_errs_matrix[i] = np.full(len(data), -1, dtype="float64")
             if tracer_unit_index is not None:
-                tracer_units_matrix[i] = data[headers[tracer_unit_index]].to_numpy()
-            else:
-                tracer_units_matrix[i] = np.full(
-                    len(data), self.default_units_out, dtype=object
-                )
+                tracer_units[i] = data[headers[tracer_unit_index]].to_numpy()
         if np.any(tracer_errs_matrix < 0):
             tracer_errs_matrix = None
 
@@ -716,7 +754,9 @@ class TracerModel:
             if len(where_unit) == 0:
                 par_unit_index = None
                 if do_warnings:
-                    warn_no_fr_units.append((parname, self.default_units_in[parname]))
+                    warn_no_fr_units.append(
+                        (parname, format_units(self.default_units_in[parname]))
+                    )
             else:
                 par_unit_index = where_unit[0]
                 if len(where_unit) > 1 and do_warnings:
@@ -752,9 +792,7 @@ class TracerModel:
                     headers[par_unit_index]
                 ].to_numpy()
             else:
-                units_foreach_fixed_regressor[parname] = np.full(
-                    len(data), self.default_units_in[parname], dtype=object
-                )
+                units_foreach_fixed_regressor[parname] = None
 
         # print warnings
         # fmt: off
@@ -768,7 +806,7 @@ class TracerModel:
 
         if warn_no_tr_errs: print(f"FIT WARNING: No columns found for the error on {_gen_warnclause(warn_no_tr_errs)}, setting all such errors to zero.")
         if warn_many_tr_errs: print(f"FIT WARNING: Multiple columns found for the error on {_gen_warnclause([w[0] for w in warn_many_tr_errs])}, taking {_gen_warnclause([w[1] for w in warn_many_tr_errs])}.")
-        if warn_no_tr_units: print(f"FIT WARNING: No columns found for the unit on {_gen_warnclause(warn_no_tr_units)}, assuming the default units of the function return ({self.default_units_out}).")
+        if warn_no_tr_units: print(f"FIT WARNING: No columns found for the unit on {_gen_warnclause(warn_no_tr_units)}, assuming the default units of the function return ({format_units(self.default_units_out)}).")
         if warn_many_tr_units: print(f"FIT WARNING: Multiple columns found for the unit of {_gen_warnclause([w[0] for w in warn_many_tr_units])}, taking {_gen_warnclause([w[1] for w in warn_many_tr_units])}.")
         if warn_no_fr: print(f"FIT WARNING: No column was found for the parameter {_gen_warnclause(warn_no_fr)}, which should be set by observation.")
         if warn_many_fr: print(f"FIT WARNING: Multiple columns found for the parameter {_gen_warnclause([w[0] for w in warn_many_fr])}, taking {_gen_warnclause([w[1] for w in warn_many_fr])}.")
@@ -779,58 +817,32 @@ class TracerModel:
             if warn_many_fr_errs: print(f"MC WARNING: Multiple columns found for the error on {_gen_warnclause([w[0] for w in warn_many_fr_errs])}, taking {_gen_warnclause([w[1] for w in warn_many_fr_errs])}.")
         # fmt: on
 
-        # convert all tracer inputs to default_units_out (loop in TRACER ORDER)
-        for i in range(n_tracers):
-            if not np.all((ut := tracer_units_matrix[i]) == self.default_units_out):
-                if np.all(ut == ut[0]):
-                    tracer_obs_matrix[i] = (
-                        pQ(tracer_obs_matrix[i], ut[0]).to(self.default_units_out).value
-                    )
-                    tracer_err_index[i] = (
-                        pQ(tracer_err_index[i], ut[0]).to(self.default_units_out).value
-                    )
-                else:
-                    for j in range(n_samples):
-                        tracer_obs_matrix[i][j] = (
-                            pQ(tracer_obs_matrix[i][j], ut[j])
-                            .to(self.default_units_out)
-                            .value
-                        )
-                        tracer_err_index[i][j] = (
-                            pQ(tracer_err_index[i][j], ut[j])
-                            .to(self.default_units_out)
-                            .value
-                        )
+        # convert all tracer inputs to default_units_out, specific to each tracer
+        # (loop in TRACER ORDER)
+        for i, tracer in enumerate(tracers):
+            if tracer_units[i] is not None:
+                errs = None if tracer_errs_matrix is None else tracer_errs_matrix[i]
+                tracer_obs_matrix[i], errs = _convert_column(
+                    tracer_obs_matrix[i],
+                    errs,
+                    tracer_units[i],
+                    self.default_units_out,
+                    gas=tracer,
+                )
+                if tracer_errs_matrix is not None:
+                    tracer_errs_matrix[i] = errs
 
         # convert all fixed regressor inputs to default_units_in
         for r in fixed_regressors:
-            if not np.all(
-                (ur := units_foreach_fixed_regressor[r]) == self.default_units_in[r]
-            ):
-                if np.all(ur == ur[0]):
-                    obs_foreach_fixed_regressor[r] = (
-                        pQ(obs_foreach_fixed_regressor[r], ur[0])
-                        .to(self.default_units_in[r])
-                        .value
+            if units_foreach_fixed_regressor[r] is not None:
+                obs_foreach_fixed_regressor[r], errs_foreach_fixed_regressor[r] = (
+                    _convert_column(
+                        obs_foreach_fixed_regressor[r],
+                        errs_foreach_fixed_regressor[r],
+                        units_foreach_fixed_regressor[r],
+                        self.default_units_in[r],
                     )
-                    errs_foreach_fixed_regressor[r] = (
-                        pQ(errs_foreach_fixed_regressor[r], ur[0])
-                        .to(self.default_units_in[r])
-                        .value
-                    )
-                else:
-                    for i in range(len(obs_foreach_fixed_regressor[r])):
-                        obs_foreach_fixed_regressor[r][i] = (
-                            pQ(obs_foreach_fixed_regressor[r][i], ur[i])
-                            .to(self.default_units_in[r])
-                            .value
-                        )
-                    for i in range(len(errs_foreach_fixed_regressor[r])):
-                        errs_foreach_fixed_regressor[r][i] = (
-                            pQ(errs_foreach_fixed_regressor[r][i], ur[i])
-                            .to(self.default_units_in[r])
-                            .value
-                        )
+                )
 
         return (
             obs_foreach_fixed_regressor,
