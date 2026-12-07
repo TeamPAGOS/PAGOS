@@ -6,7 +6,9 @@ import numpy as np
 from pint import DimensionalityError
 from pytest import approx, raises
 
+import pagos.core as core
 from pagos.core import unit_aware, unit_lookup
+from pagos.core import unit_aware as aliased_unit_aware
 from pagos.units import PAGOSQuantity, pQ
 from pagos.visast_util import visualise
 
@@ -395,6 +397,21 @@ def test_AST_with_aliased_unit_aware_function():
     assert myfunc36.fast(1, 2) == approx(2000)
 
 
+def test_AST_with_decorator_written_through_module_or_alias():
+    # the decorator must be removed before rewriting, however it is written
+    @core.unit_aware({"a": "km"}, "m")
+    def myfunc_module(a):
+        return a
+
+    @aliased_unit_aware({"a": "km"}, "m")
+    def myfunc_alias(a):
+        return a
+
+    # 1 km = 1000 m
+    assert myfunc_module.fast(1) == approx(1000)
+    assert myfunc_alias.fast(1) == approx(1000)
+
+
 def test_AST_with_unit_aware_functions_with_the_same_name():
     @unit_aware({"a": "m"}, "m")
     def myfunc37(a):
@@ -527,6 +544,7 @@ if __name__ == "__main__":
     test_AST_with_class_in_type_annotation()
     test_AST_with_annotated_assignment()
     test_AST_with_aliased_unit_aware_function()
+    test_AST_with_decorator_written_through_module_or_alias()
     test_AST_with_unit_aware_functions_with_the_same_name()
     test_AST_with_keyword_arguments_to_unit_aware_function()
     test_AST_with_decorator_units_in_different_order_than_parameters()

@@ -289,6 +289,11 @@ def rewrite_function(
     # rewriting (otherwise e.g. `T: float | PAGOSQuantity` would be evaluated)
     _ast = RemoveAnnotations().visit(_ast)
 
+    # Decorators are removed: otherwise exec (below) would run @unit_aware again on the
+    # rewritten function. Clearing the list works however the decorator is written
+    # (@unit_aware, @core.unit_aware, an alias, ...).
+    _ast.body[0].decorator_list = []
+
     # Find the instances of when the function makes an assignment
     # from an external scope. These have to be artificially run
     # here so that the units associated with them can be recorded.
@@ -871,128 +876,122 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call):
 
-        # This removes the @unit_aware decorator
-        if isinstance(node.func, ast.Name) and node.func.id == "unit_aware":
-            return
+        # A quantity written with literals, e.g. pQ(1e-6, f"mol_{gas}/kg"), has
+        # exactly one value: inline it like a static global
+        if self.is_static_global(node):
+            inlined = self.inline_static_global(node)
+            if inlined is not None:
+                return inlined
 
-        # otherwise it's a function call
-        else:
-            # A quantity written with literals, e.g. pQ(1e-6, f"mol_{gas}/kg"), has
-            # exactly one value: inline it like a static global
-            if self.is_static_global(node):
-                inlined = self.inline_static_global(node)
-                if inlined is not None:
-                    return inlined
+        # A NumPy method called on a value with units, e.g. a.sum(axis=0), is
+        # rewritten as the NumPy function, np.sum(a, axis=0), and then handled
+        # like one (below). In fast mode, a may be a plain float, which has no
+        # methods like .sum(); np.sum works on floats and arrays alike.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr in FUNCTION_OUTPUT_RULES
+            and node.func.value.units not in (UNASSIGNED, None)
+        ):
+            node = self.method_to_numpy_function(node)
 
-            # A NumPy method called on a value with units, e.g. a.sum(axis=0), is
-            # rewritten as the NumPy function, np.sum(a, axis=0), and then handled
-            # like one (below). In fast mode, a may be a plain float, which has no
-            # methods like .sum(); np.sum works on floats and arrays alike.
-            if (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr in FUNCTION_OUTPUT_RULES
-                and node.func.value.units not in (UNASSIGNED, None)
-            ):
-                node = self.method_to_numpy_function(node)
+        # Handles case 4: 4) Call -> Name       -> Load
+        #                         -> arg node 1
+        #                         ...
+        #                         -> arg node n
 
-            # Handles case 4: 4) Call -> Name       -> Load
-            #                         -> arg node 1
-            #                         ...
-            #                         -> arg node n
+        # The function may be unit-aware itself (@unit_aware or @unit_lookup). We
+        # find out by evaluating the called expression, and looking for the units
+        # that the decorators store on the function. Evaluation is performed so
+        # that not only functions but also their aliases, .fast attributes and
+        # calls through a module (module.function) work. Only static expressions
+        # are evaluated, so nothing is called here.
+        called = None
+        if self.is_static_global(node.func):
+            called = eval(ast.unparse(node.func), self.func.__globals__)
 
-            # The function may be unit-aware itself (@unit_aware or @unit_lookup). We
-            # find out by evaluating the called expression, and looking for the units
-            # that the decorators store on the function. Evaluation is performed so
-            # that not only functions but also their aliases, .fast attributes and
-            # calls through a module (module.function) work. Only static expressions
-            # are evaluated, so nothing is called here.
-            called = None
-            if self.is_static_global(node.func):
-                called = eval(ast.unparse(node.func), self.func.__globals__)
+        if is_unit_aware(called):
+            # Call the fast version of the function, not the function itself.
+            # The function itself is the normal-mode version: it returns
+            # quantities. Inside this rewritten (fast) function, all values must
+            # stay bare magnitudes, so a quantity must never come back from a
+            # call. The fast version takes and returns bare magnitudes in the
+            # declared units, which are exactly the units we assign to this node
+            # and convert the arguments to below. (Only the normal-mode version
+            # has `.fast`; after the first cycle we are already calling `.fast`.)
+            if hasattr(called, "fast"):
+                load = ast.Load()
+                load.units = UNASSIGNED
+                fast_attribute = ast.Attribute(
+                    value=node.func, attr="fast", ctx=load
+                )
+                fast_attribute.units = UNASSIGNED
+                node.func = ast.copy_location(fast_attribute, node.func)
 
-            if is_unit_aware(called):
-                # Call the fast version of the function, not the function itself.
-                # The function itself is the normal-mode version: it returns
-                # quantities. Inside this rewritten (fast) function, all values must
-                # stay bare magnitudes, so a quantity must never come back from a
-                # call. The fast version takes and returns bare magnitudes in the
-                # declared units, which are exactly the units we assign to this node
-                # and convert the arguments to below. (Only the normal-mode version
-                # has `.fast`; after the first cycle we are already calling `.fast`.)
-                if hasattr(called, "fast"):
-                    load = ast.Load()
-                    load.units = UNASSIGNED
-                    fast_attribute = ast.Attribute(
-                        value=node.func, attr="fast", ctx=load
+            # output units of the called function, made specific to a gas if
+            # they are generic. NB: this assumes the called function is called
+            # with the same gas as this one.
+            node.units = specialise_units(called.units_out, self.gas)
+
+            # Convert the arguments to the units the called function expects.
+            # Each argument is paired with its parameter by name, using the
+            # called function's signature: positional arguments by their
+            # position, keyword arguments by their keyword.
+            parameter_names = list(inspect.signature(called).parameters)
+            for i, arg in enumerate(node.args):
+                if isinstance(arg, ast.Starred):
+                    raise NotImplementedError(
+                        f"Cannot convert `{ast.unparse(arg)}` in "
+                        f"{self.func.__name__}: *args cannot be passed to the "
+                        f"unit-aware function {called.__name__}."
                     )
-                    fast_attribute.units = UNASSIGNED
-                    node.func = ast.copy_location(fast_attribute, node.func)
-
-                # output units of the called function, made specific to a gas if
-                # they are generic. NB: this assumes the called function is called
-                # with the same gas as this one.
-                node.units = specialise_units(called.units_out, self.gas)
-
-                # Convert the arguments to the units the called function expects.
-                # Each argument is paired with its parameter by name, using the
-                # called function's signature: positional arguments by their
-                # position, keyword arguments by their keyword.
-                parameter_names = list(inspect.signature(called).parameters)
-                for i, arg in enumerate(node.args):
-                    if isinstance(arg, ast.Starred):
-                        raise NotImplementedError(
-                            f"Cannot convert `{ast.unparse(arg)}` in "
-                            f"{self.func.__name__}: *args cannot be passed to the "
-                            f"unit-aware function {called.__name__}."
-                        )
-                    node.args[i] = self.convert_argument(
-                        arg, parameter_names[i], called
+                node.args[i] = self.convert_argument(
+                    arg, parameter_names[i], called
+                )
+            for keyword in node.keywords:
+                if keyword.arg is None:
+                    raise NotImplementedError(
+                        f"Cannot convert `**{ast.unparse(keyword.value)}` in "
+                        f"{self.func.__name__}: **kwargs cannot be passed to "
+                        f"the unit-aware function {called.__name__}."
                     )
-                for keyword in node.keywords:
-                    if keyword.arg is None:
-                        raise NotImplementedError(
-                            f"Cannot convert `**{ast.unparse(keyword.value)}` in "
-                            f"{self.func.__name__}: **kwargs cannot be passed to "
-                            f"the unit-aware function {called.__name__}."
-                        )
-                    keyword.value = self.convert_argument(
-                        keyword.value, keyword.arg, called
-                    )
-
-            # otherwise it might be the .to() method, which also has assigned units
-            elif (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "to"
-                and node.func.value.units is not UNASSIGNED
-            ):
-                variable_to_convert_node = node.func.value
-                # Lock changes for one cycle in case an existing variable has been overwritten
-                if isinstance(variable_to_convert_node, ast.Name):
-                    self.convertlock.add(variable_to_convert_node.id)
-
-                to_units = node.args[0].value
-                if isinstance(to_units, str):
-                    to_units = ureg.Unit(to_units)
-                new_node = self.convert_node_units(variable_to_convert_node, to_units)
-
-                node = new_node
-
-            # any other method called on a value with units, e.g. a.sum(): the units
-            # of the result are unknown, and would otherwise be silently dropped
-            elif isinstance(node.func, ast.Attribute) and node.func.value.units not in (
-                UNASSIGNED,
-                None,
-            ):
-                raise NotImplementedError(
-                    f"Cannot determine the units of `{ast.unparse(node)}` in "
-                    f"{self.func.__name__}: the method `.{node.func.attr}()` is not "
-                    f"supported on values with units."
+                keyword.value = self.convert_argument(
+                    keyword.value, keyword.arg, called
                 )
 
-            # otherwise it could be a NumPy function, e.g. np.exp(x) or np.sum(x)
-            # (the .to() branch above may have replaced the call with a conversion)
-            if isinstance(node, ast.Call):
-                self.handle_numpy_function(node)
+        # otherwise it might be the .to() method, which also has assigned units
+        elif (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr == "to"
+            and node.func.value.units is not UNASSIGNED
+        ):
+            variable_to_convert_node = node.func.value
+            # Lock changes for one cycle in case an existing variable has been overwritten
+            if isinstance(variable_to_convert_node, ast.Name):
+                self.convertlock.add(variable_to_convert_node.id)
+
+            to_units = node.args[0].value
+            if isinstance(to_units, str):
+                to_units = ureg.Unit(to_units)
+            new_node = self.convert_node_units(variable_to_convert_node, to_units)
+
+            node = new_node
+
+        # any other method called on a value with units, e.g. a.sum(): the units
+        # of the result are unknown, and would otherwise be silently dropped
+        elif isinstance(node.func, ast.Attribute) and node.func.value.units not in (
+            UNASSIGNED,
+            None,
+        ):
+            raise NotImplementedError(
+                f"Cannot determine the units of `{ast.unparse(node)}` in "
+                f"{self.func.__name__}: the method `.{node.func.attr}()` is not "
+                f"supported on values with units."
+            )
+
+        # otherwise it could be a NumPy function, e.g. np.exp(x) or np.sum(x)
+        # (the .to() branch above may have replaced the call with a conversion)
+        if isinstance(node, ast.Call):
+            self.handle_numpy_function(node)
 
         return self.generic_visit(node)
 
