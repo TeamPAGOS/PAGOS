@@ -521,7 +521,7 @@ class TracerModel:
 
             # perform fits for every row in every "slice" of the data cubes
             for k in _range_nmc:
-                for j in tqdm(range(n_samples), leave=False):
+                for j in tqdm(range(n_samples), leave=False, disable=not tqdm_bar):
                     if logging:
                         logs_kj = logslist[k][j]
                     else:
@@ -536,7 +536,11 @@ class TracerModel:
                             regressors_to_fit=regressors_to_fit,
                             tracers=tracers,
                             obs_tr=tracer_obs_cubematrix[k, :, j],
-                            # normalise by the average of the tracer distributions
+                            # Residuals are normalised by the measured values, NOT by
+                            # the measurement errors (unlike in a fit without MC). The
+                            # errors already set the spread of the draws, which then
+                            # sets the spread of the fitted parameters; weighting by the
+                            # errors as well would count their effect twice.
                             obs_tr_errs=tracer_obs_matrix[:, j],
                             regr_to_fit_bounds=regr_to_fit_bounds,
                             logs=logs_kj,
