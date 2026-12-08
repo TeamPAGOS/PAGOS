@@ -1,0 +1,190 @@
+"""Tests of TracerModel: its construction (units) and fitting."""
+
+import numpy as np
+import pandas as pd
+from pint.testing import assert_allclose
+from pytest import approx, raises
+
+from pagos.core import unit_aware
+from pagos.gas import abn, calc_Ceq
+from pagos.modelling import TracerModel
+from pagos.units import pQ, ureg
+
+UNITS_IN = {"T": "degC", "S": "permille", "p": "atm", "A": "mol/kg"}
+TRACERS = ["He", "Ne", "Ar", "Kr", "Xe"]
+
+
+# example model: unfractionated excess air model
+def ua(gas, T, S, p, A):
+    return calc_Ceq(gas, T, S, p) + A * abn(gas)
+
+
+def decorated_ua():
+    """A new @unit_aware version of ua, so that tests do not share one"""
+    return unit_aware({"gas": None} | UNITS_IN, "mol_g/kg")(ua)
+
+
+ua_model = TracerModel(ua, UNITS_IN, "mol_g/kg")
+
+He_in_default_units = pQ(1.9421160225341956e-09, "mol_He/kg")  # T=10, S=20, p=1, A=1e-5
+
+
+# Construction
+
+
+def test_plain_function_is_decorated_with_the_units_given():
+    assert ua_model.default_units_in == {
+        "gas": None,
+        "T": ureg.Unit("degC"),
+        "S": ureg.Unit("permille"),
+        "p": ureg.Unit("atm"),
+        "A": ureg.Unit("mol/kg"),
+    }
+    assert ua_model.default_units_out == ureg.Unit("mol_g/kg")
+    assert_allclose(ua_model.run("He", 10, 20, 1, 1e-5), He_in_default_units)
+
+
+def test_plain_function_without_units_raises():
+    with raises(ValueError, match="not decorated"):
+        TracerModel(ua)
+
+
+def test_decorated_function_is_used_as_it_is():
+    ua_decorated = decorated_ua()
+    assert TracerModel(ua_decorated).model_function is ua_decorated
+
+
+def test_units_given_override_the_decorator():
+    ua_decorated = decorated_ua()
+    model = TracerModel(ua_decorated, UNITS_IN | {"T": "K"})
+    assert model.default_units_in["T"] == ureg.Unit("K")
+    # default_units_out was "default": taken from the decorator
+    assert model.default_units_out == ureg.Unit("mol_g/kg")
+    assert_allclose(model.run("He", 283.15, 20, 1, 1e-5), He_in_default_units)
+
+
+def test_overriding_units_does_not_change_the_decorated_function():
+    ua_decorated = decorated_ua()
+    # creating the model decorates ua (ua_decorated.__wrapped__) again, with T in K
+    _model_with_T_in_K = TracerModel(ua_decorated, UNITS_IN | {"T": "K"})
+    # Ne is rewritten only now, after the override: it must still use degC
+    assert_allclose(
+        ua_decorated("Ne", 10, 20, 1, 1e-5),
+        TracerModel(ua, UNITS_IN, "mol_g/kg").run("Ne", 10, 20, 1, 1e-5),
+    )
+
+
+def test_none_means_no_units():
+    model = TracerModel(ua, None, None)
+    assert model.default_units_in == dict.fromkeys(["gas", "T", "S", "p", "A"])
+    assert model.default_units_out is None
+    assert model.run("He", 10, 20, 1, 1e-5) == approx(He_in_default_units.magnitude)
+
+
+def test_none_for_units_out_of_a_decorated_function():
+    model = TracerModel(decorated_ua(), default_units_out=None)
+    assert model.default_units_in["T"] == ureg.Unit("degC")
+    assert model.run("He", 10, 20, 1, 1e-5) == approx(He_in_default_units.magnitude)
+
+
+def test_default_units_in_of_the_wrong_type_raises():
+    with raises(TypeError):
+        TracerModel(ua, "degC", "mol_g/kg")
+
+
+def test_default_units_in_with_missing_parameters_raises():
+    with raises(ValueError, match="one entry for every argument"):
+        TracerModel(ua, {"T": "degC"}, "mol_g/kg")
+
+
+# Fitting
+
+
+def model_data(T, S, p, A) -> pd.DataFrame:
+    """Tracer concentrations from the model itself (in default units), so that the
+    fitted T and A must equal the true ones"""
+    data = pd.DataFrame({"S": S, "p": p})
+    for tracer in TRACERS:
+        data[tracer] = [
+            ua_model.model_function.fast(tracer, *args) for args in zip(T, S, p, A)
+        ]
+        data[f"{tracer} err"] = data[tracer] * 0.01
+    return data
+
+
+T_TRUE = np.array([5.0, 10.0, 15.0])
+A_TRUE = np.array([1e-5, 1e-4, 5e-4])
+DATA = model_data(T_TRUE, [0.0, 20.0, 35.0], [0.95, 1.0, 1.05], A_TRUE)
+
+
+def test_fit_recovers_the_parameters():
+    obs = DATA.loc[1, TRACERS].to_numpy(dtype=float)
+    result = ua_model.fit(
+        fixed_regressors={"S": 20, "p": 1},
+        regressors_to_fit={"T": 5, "A": 5e-5},
+        tracers=TRACERS,
+        obs_tr=obs,
+        obs_tr_errs=obs * 0.01,
+    )
+    assert result.params["T"].value == approx(10)
+    assert result.params["A"].value == approx(1e-4)
+
+
+def test_fit_with_quantities():
+    # the same fit, with the regressors and initial guesses given in other units
+    obs = DATA.loc[1, TRACERS].to_numpy(dtype=float)
+    result = ua_model.fit(
+        fixed_regressors={"S": pQ(20, "g/kg"), "p": pQ(1013.25, "hPa")},
+        regressors_to_fit={"T": pQ(278.15, "K"), "A": pQ(5e-2, "mmol/kg")},
+        tracers=TRACERS,
+        obs_tr=obs,
+        obs_tr_errs=obs * 0.01,
+    )
+    # results are in the default units (degC, mol/kg)
+    assert result.params["T"].value == approx(10)
+    assert result.params["A"].value == approx(1e-4)
+
+
+def test_fit_dataframe_recovers_the_parameters():
+    result = ua_model.fit_dataframe(
+        DATA, TRACERS, {"T": 10, "A": 1e-4}, do_warnings=False, tqdm_bar=False
+    )
+    assert result.get_results("T") == approx(T_TRUE)
+    assert result.get_results("A") == approx(A_TRUE)
+
+
+def test_fit_dataframe_with_units_columns():
+    # the same data with Ne in ccSTP/g and p in mbar
+    data = DATA.copy()
+    for column in ["Ne", "Ne err"]:
+        data[column] = pQ(DATA[column].to_numpy(), "mol_Ne/kg").to("ccSTP_Ne/g").magnitude
+    data["Ne unit"] = "ccSTP_g/g"
+    data["p"] = pQ(DATA["p"].to_numpy(), "atm").to("mbar").magnitude
+    data["p unit"] = "mbar"
+    result = ua_model.fit_dataframe(
+        data, TRACERS, {"T": 10, "A": 1e-4}, do_warnings=False, tqdm_bar=False
+    )
+    assert result.get_results("T") == approx(T_TRUE)
+    assert result.get_results("A") == approx(A_TRUE)
+
+
+def test_errors_in_units_with_an_offset_are_converted_as_differences():
+    # T given in K with an error of 0.1 K: in degC, the error is still 0.1
+    data = DATA.copy()
+    data["T"] = T_TRUE + 273.15
+    data["T err"] = 0.1
+    data["T unit"] = "K"
+    obs, errs, _, _ = ua_model.prepare_dataframe_for_fitting(
+        data, TRACERS, ["A"], do_warnings=False
+    )
+    assert obs["T"] == approx(T_TRUE)
+    assert errs["T"] == approx([0.1, 0.1, 0.1])
+
+
+def test_units_column_for_a_model_without_units_raises():
+    data = DATA.copy()
+    data["p unit"] = "atm"
+    with raises(ValueError, match="no units for p"):
+        TracerModel(ua, None, None).prepare_dataframe_for_fitting(
+            data, TRACERS, ["T", "A"], do_warnings=False
+        )
