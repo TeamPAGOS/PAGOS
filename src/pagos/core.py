@@ -27,7 +27,7 @@ visualise.graph = visast_util.graph
 def is_unit_aware(obj) -> bool:
     """Checks whether `obj` is a function decorated with @unit_aware or @unit_lookup
     (its normal-mode or its fast version): these carry their units as attributes
-    (see parse_and_store_units).
+    (see store_units).
     """
     return hasattr(obj, "default_units_in") and hasattr(obj, "units_out")
 
@@ -66,29 +66,20 @@ def get_units_recursive(
     return units
 
 
-def parse_and_store_units(
-    func: Callable, default_units_in: dict | None, units_out: str | list | None
+def parse_units(
+    default_units_in: dict | None, units_out: str | list | None
 ) -> tuple[dict | None, pint.Unit | list | None]:
     """Turns the unit strings given to a decorator (@unit_aware or @unit_lookup) into
-    pint Units, and stores them on `func` as the attributes `default_units_in` and
-    `units_out`.
-
-    Storing them on the function itself (rather than in a register by name) means
-    that the rewriter finds them however the function is called: by its own name,
-    under an alias (`import ... as ...`), or as `module.function`. functools.wraps
-    copies these attributes onto the normal-mode and fast versions of the function.
+    pint Units.
 
     Args:
-        func (Callable): decorated function
-        default_units_in (dict | None): default units of the parameters into func
+        default_units_in (dict | None): default units of the parameters into the
+            decorated function
         units_out: units returned by the decorated function
 
     Returns:
         tuple: (units of input arguments, units of output)
     """
-    # A function is gas-dependent if it has a parameter called `gas`
-    func._is_gas_dependent = "gas" in inspect.signature(func).parameters
-
     if default_units_in is None:
         input_arguments_units = None
     else:
@@ -103,10 +94,18 @@ def parse_and_store_units(
     else:
         output_units = ureg.Unit(units_out)
 
-    func.default_units_in = input_arguments_units
-    func.units_out = output_units
-
     return input_arguments_units, output_units
+
+
+def store_units(func: Callable, input_units: dict | None, output_units):
+    """Stores units on a normal-mode or fast version of a decorated function, as the
+    attributes `default_units_in` and `units_out`.
+
+    Do not call on original undecorated functions, as multiple decorations would
+    overwrite each other.
+    """
+    func.default_units_in = input_units
+    func.units_out = output_units
 
 
 def specialise_units(units, gas: str | None):
@@ -173,7 +172,7 @@ def unit_lookup(units_out: str | list):
         # The arguments of a lookup (e.g. a gas name) never have units, hence {}.
         # (The gas argument needs no marker: gas dependence is detected from the
         # parameter name, and the gas is read from the call with signature.bind.)
-        input_units, output_units = parse_and_store_units(func, {}, units_out)
+        input_units, output_units = parse_units({}, units_out)
         signature = inspect.signature(func)
 
         # fast mode: bare magnitudes, computed once per set of arguments
@@ -234,6 +233,10 @@ def add_unit_layer(
 
     normal.__doc__ = add_units_to_docstring(func.__doc__, input_units, output_units)
     normal.fast = fast
+    # both versions carry the units, so that the rewriter finds them whichever
+    # version another function calls
+    store_units(normal, input_units, output_units)
+    store_units(fast, input_units, output_units)
     return normal
 
 
@@ -281,7 +284,12 @@ def add_units_to_docstring(doc: str | None, input_units: dict | None, output_uni
 
 
 def rewrite_function(
-    func: Callable, source_ast: ast.Module, gas: str | None, debug: bool = False
+    func: Callable,
+    source_ast: ast.Module,
+    gas: str | None,
+    input_units: dict | None,
+    output_units,
+    debug: bool = False,
 ) -> Callable:
     """Rewrites `func` so that all unit conversions are inlined as plain arithmetic,
     and returns the resulting (fast) function.
@@ -293,6 +301,8 @@ def rewrite_function(
         gas (str | None): for gas-dependent functions, the gas this version is
             specialised for. The `gas` argument is then replaced by this constant, and
             generic gas units (e.g. mol_g) become specific (e.g. mol_He).
+        input_units (dict | None): default units of the parameters of `func`
+        output_units: units that `func` returns
         debug (bool): print the cycle count and graph the tree on changes
     """
     _ast = copy.deepcopy(source_ast)
@@ -319,7 +329,12 @@ def rewrite_function(
     # Surgery is performed on nodes where unit conversions would occur.
     # Repeat until there are no more conversions.
     _unit_assignment_visitor = UnitAssignmentVisitor(
-        func, locals=_init_load_visitor.local_variables, debug=debug, gas=gas
+        func,
+        input_units,
+        output_units,
+        locals=_init_load_visitor.local_variables,
+        debug=debug,
+        gas=gas,
     )
     c = 0
     while True:
@@ -340,25 +355,25 @@ def rewrite_function(
     exec(ast.unparse(_ast), func.__globals__, defined)
     new_func = defined[func.__name__]
     new_func.ast = _ast
-    # give the rewritten function the same attributes as the original (e.g. its
-    # units), so that functions calling it can also find them
-    new_func.__dict__.update(func.__dict__)
     return new_func
 
 
 def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
     def _unit_aware(func: Callable):
-        input_units, output_units = parse_and_store_units(
-            func, default_units_in, units_out
-        )
+        input_units, output_units = parse_units(default_units_in, units_out)
 
         # get AST of func (dedent used so that functions defined inside other
         # functions do not have invalid whitespace at the beginning)
         source_ast = ast.parse(dedent(inspect.getsource(func)))
 
+        # A function is gas-dependent if it has a parameter called `gas`
+        is_gas_dependent = "gas" in inspect.signature(func).parameters
+
         # Functions that do not depend on the gas are rewritten once, right now
-        if not func._is_gas_dependent:
-            fast = rewrite_function(func, source_ast, gas=None, debug=debug)
+        if not is_gas_dependent:
+            fast = rewrite_function(
+                func, source_ast, None, input_units, output_units, debug
+            )
 
         # Gas-dependent functions are rewritten once per gas, the first time they are
         # called with that gas. The rewritten versions are stored in `specialised`.
@@ -370,7 +385,9 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
             def dispatch(*args, **kwargs):
                 gas = signature.bind(*args, **kwargs).arguments["gas"]
                 if gas not in specialised:
-                    specialised[gas] = rewrite_function(func, source_ast, gas, debug)
+                    specialised[gas] = rewrite_function(
+                        func, source_ast, gas, input_units, output_units, debug
+                    )
                 return specialised[gas](*args, **kwargs)
 
             dispatch.specialised = specialised
@@ -479,8 +496,21 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
     These cases are all detailed in the comments of the visit_ methods.
     """
 
-    def __init__(self, func: Callable, locals: dict, debug: bool, gas: str | None):
+    def __init__(
+        self,
+        func: Callable,
+        input_units: dict | None,
+        output_units,
+        locals: dict,
+        debug: bool,
+        gas: str | None,
+    ):
         self.func = func
+
+        # the units of this decoration of func (not stored on func itself, which is
+        # shared by every decoration of it)
+        self.input_units = input_units
+        self.output_units = output_units
 
         # the gas this version of the function is specialised for (None if the
         # function is not gas-dependent)
@@ -747,11 +777,9 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                         node.units = self.local_variables[node.id]
 
             # 1.d: arguments to the function
-            elif node.id in (self.func.default_units_in or {}):
+            elif node.id in (self.input_units or {}):
                 # generic argument units (e.g. mol_g) are made specific to the gas
-                node.units = specialise_units(
-                    self.func.default_units_in[node.id], self.gas
-                )
+                node.units = specialise_units(self.input_units[node.id], self.gas)
 
         return self.generic_visit(node)
 
@@ -1271,7 +1299,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         ret_node = copy.copy(node)
         ur = node.value.units
         # declared output units, made specific to the gas if they are generic
-        uo = specialise_units(self.func.units_out, self.gas)
+        uo = specialise_units(self.output_units, self.gas)
         if ur != uo and ur is not UNASSIGNED and uo is not None:
             ur_as_container: UnitsContainer = ur._units
             uo_as_container: UnitsContainer = uo._units

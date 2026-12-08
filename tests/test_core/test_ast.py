@@ -470,6 +470,20 @@ def test_gas_dependent_function_is_specialised_per_gas():
     assert set(amount_to_mass.fast.specialised) == {"He", "Ar"}
 
 
+def test_decorating_a_function_twice_keeps_the_units_of_each_decoration():
+    def amount_to_mass(gas, n):
+        return n
+
+    in_mol = unit_aware({"gas": None, "n": "mol_g"}, "g_g")(amount_to_mass)
+    assert in_mol.fast("He", 1) == approx(4.002602, rel=1e-4)
+
+    # decorating the same original again must not change the units of the first
+    # decoration, also for gases it rewrites only later (here Ar)
+    in_mmol = unit_aware({"gas": None, "n": "mmol_g"}, "g_g")(amount_to_mass)
+    assert in_mol.fast("Ar", 1) == approx(39.948, rel=1e-4)
+    assert in_mmol.fast("Ar", 1) == approx(0.039948, rel=1e-4)
+
+
 # Normal mode: quantities out, quantities (or bare numbers in default units) in
 
 
@@ -551,6 +565,7 @@ if __name__ == "__main__":
     test_AST_with_unary_minus()
     test_AST_with_quantity_written_inside_function()
     test_gas_dependent_function_is_specialised_per_gas()
+    test_decorating_a_function_twice_keeps_the_units_of_each_decoration()
     test_normal_mode_returns_quantity()
     test_normal_mode_converts_quantity_arguments()
     test_normal_mode_lookup_returns_quantities()

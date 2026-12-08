@@ -221,7 +221,7 @@ class TracerModel:
                 )
 
         # Only the normal-mode version of a decorated function has `.fast`. (The units
-        # attributes alone are not enough: decorating also sets them on the original.)
+        # attributes alone are not enough: the fast version has them too.)
         is_decorated = hasattr(model_function, "fast")
         in_is_default = default_units_in == "default"
         out_is_default = default_units_out == "default"
