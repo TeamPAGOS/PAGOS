@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from copy import deepcopy
 from functools import reduce
 from inspect import getfullargspec, signature
-from numbers import Number
 
 import numpy as np
 import pandas as pd
@@ -174,8 +173,8 @@ class TracerModel:
     def __init__(
         self,
         model_function: Callable,
-        default_units_in: dict | None = None,
-        default_units_out: str | None = None,
+        default_units_in: dict | str | None = "default",
+        default_units_out: str | None = "default",
         # jacobian: Callable = None,        TODO later?
         # jacobian_units: list[str] = None  TODO later?
     ):
@@ -184,30 +183,36 @@ class TracerModel:
 
         Args:
             model_function (Callable): function representing the model
-            default_units_in (dict | None): units of the input arguments to `model_function` to be **assumed** if none are explicitly given.
+            default_units_in (dict | str | None): units of the input arguments to `model_function` to be **assumed** if none are explicitly given.
                 Must be in the same order as the arguments to `model_function`.
-                If `None`, the units of an already `@unit_aware` `model_function` are used.
+                "default": the units of an already `@unit_aware` `model_function` are used.
+                None: no units; inputs are never converted.
             default_units_out (str | None): the units which the output of `model_function` should be **converted to**.
-                If `None`, the units of an already `@unit_aware` `model_function` are used.
-                If `model_function` is already `@unit_aware` and either units argument is given,
-                they override the decorator's units.
+                "default": the units of an already `@unit_aware` `model_function` are used.
+                None: no units; the output is never converted.
+                If `model_function` is already `@unit_aware` and either units argument is not "default",
+                it overrides the decorator's units.
 
         Raises:
-            TypeError: if default_units_in is not a dictionary or None
+            TypeError: if default_units_in is not a dictionary, "default" or None
             ValueError: if default_units_in does not have one entry for every argument to model_function (except the tracer),
-                or if `model_function` is not `@unit_aware` and either units argument is None
+                or if `model_function` is not `@unit_aware` and either units argument is "default"
         """
 
         # check type of default_units_in
-        if not isinstance(default_units_in, (dict)) and default_units_in is not None:
-            raise TypeError("default_units_in must be a dictionary or None")
+        if not (
+            isinstance(default_units_in, dict)
+            or default_units_in == "default"
+            or default_units_in is None
+        ):
+            raise TypeError('default_units_in must be a dictionary, "default" or None')
 
         # list of parameters in the model function's signature
         self.modelfunc_params = list(signature(model_function).parameters)
 
         # if default_units_in did not include None at the start for the
         # tracer parameter, add this in here
-        if default_units_in is not None:
+        if isinstance(default_units_in, dict):
             if len(default_units_in) == len(self.modelfunc_params) - 1:
                 default_units_in = {self.modelfunc_params[0]: None} | default_units_in
             elif len(default_units_in) != len(self.modelfunc_params):
@@ -217,30 +222,33 @@ class TracerModel:
 
         # Only the normal-mode version of a decorated function has `.fast`. (The units
         # attributes alone are not enough: decorating also sets them on the original.)
-        if hasattr(model_function, "fast"):
-            # No units given: use the model function as it is.
-            # Units given: they override the decorator's. The original, undecorated
-            # function is decorated again; units not given are taken from the decorator.
-            if default_units_in is not None or default_units_out is not None:
-                if default_units_in is None:
-                    default_units_in = model_function.default_units_in
-                if default_units_out is None:
-                    default_units_out = model_function.units_out
-                model_function = unit_aware(default_units_in, default_units_out)(
-                    model_function.__wrapped__
-                )
-        else:
-            if default_units_in is None or default_units_out is None:
-                raise ValueError(
-                    "model_function is not decorated with @unit_aware, so both default_units_in and default_units_out must be given."
-                )
-            model_function = unit_aware(default_units_in, default_units_out)(
-                model_function
+        is_decorated = hasattr(model_function, "fast")
+        in_is_default = default_units_in == "default"
+        out_is_default = default_units_out == "default"
+
+        if not is_decorated and (in_is_default or out_is_default):
+            raise ValueError(
+                "model_function is not decorated with @unit_aware, so default_units_in and default_units_out must be given (None for no units)."
             )
 
+        # A decorated model function with "default" units is used as it is. Otherwise
+        # the original, undecorated function is decorated (again) with the units given;
+        # units left as "default" are taken from the decorator.
+        if not (in_is_default and out_is_default):
+            if in_is_default:
+                default_units_in = model_function.default_units_in
+            if out_is_default:
+                default_units_out = model_function.units_out
+            original = model_function.__wrapped__ if is_decorated else model_function
+            model_function = unit_aware(default_units_in, default_units_out)(original)
+
         self.model_function = model_function
-        # the units, as pint Units, are stored on the unit-aware function
-        self.default_units_in = model_function.default_units_in
+        # The units, as pint Units, are stored on the unit-aware function. A model
+        # without input units gets None for every parameter, so that the units of any
+        # parameter can be looked up by name.
+        self.default_units_in = model_function.default_units_in or dict.fromkeys(
+            self.modelfunc_params
+        )
         self.default_units_out = model_function.units_out
 
         # initialisation of objective function which will be used for fitting
@@ -288,62 +296,62 @@ class TracerModel:
 
     def run(
         self,
-        *args_to_model_func: Iterable,
-        units_in: Iterable[str] = "default",
-        units_out: str = "default",
-        **kwargs_to_model_func: dict,
+        *args_to_model_func,
+        units_in: dict | str | None = "default",
+        units_out: str | None = "default",
+        **kwargs_to_model_func,
     ) -> PAGOSQuantity:
         """Run the model function.
 
-        :param *args_to_model_func: Arguments to be passed into the model function
-        :type *args_to_model_func: Iterable
-        :param units_in: Units of the parameters going into the model, defaults to 'default'
-        :type units_in: Iterable[str], optional
-        :param units_out: Units returned by the model, defaults to 'default'
-        :type units_out: str, optional
-        :param **kwargs_to_model_func: Keyword arguments to be passed into the model function
-        :type **kwargs_to_model_func: dict
-        :return: Result of model function run with the given parameters
-        :rtype: PAGOSQuantity
+        Args:
+            *args_to_model_func: arguments to the model function
+            units_in (dict | str | None): units of arguments given as bare numbers, by
+                parameter name, e.g. `{"T": "K"}`. Parameters not in `units_in` take
+                the model's default units. "default" or None: no units are attached,
+                so bare numbers take the model's default units. Defaults to "default".
+            units_out (str | None): units to convert the result to. "default" or
+                None: the result is not converted, and is in the model's default
+                units out. Defaults to "default".
+            **kwargs_to_model_func: keyword arguments to the model function
+
+        Raises:
+            ValueError: if `units_in` names a parameter the model function does not
+                have, or a parameter that was given as a quantity (its units would
+                then be given twice)
+
+        Returns:
+            PAGOSQuantity: result of the model function
         """
+        bound = signature(self.model_function).bind(
+            *args_to_model_func, **kwargs_to_model_func
+        )
 
-        # prescribe units if units_out or units_in differ from defaults
-        # if units_in argument did not include None
-        # at the start for the tracer parameter, add this in here
-        if units_in == "default":
-            units_in = self.default_units_in
-        elif len(units_in) == len(self.modelfunc_params) - 1:
-            units_in = {self.modelfunc_params[0]: None} | units_in
-        elif len(units_in) == len(self.modelfunc_params):
-            pass
-        else:
-            raise ValueError(
-                'units_in should either be "default" or an array with one entry per argument to the model function (except the tracer).'
-            )
+        # attach units_in to the arguments given as bare numbers
+        if units_in == "default" or units_in is None:
+            units_in = {}
+        for name, units in units_in.items():
+            if name not in self.modelfunc_params:
+                raise ValueError(
+                    f"units_in names `{name}`, which is not a parameter of the model function ({', '.join(self.modelfunc_params)})."
+                )
+            if self.default_units_in[name] is None:
+                raise ValueError(
+                    f"The model has no units for `{name}`, so units_in cannot give units for it."
+                )
+            if name not in bound.arguments:
+                continue
+            value = bound.arguments[name]
+            if hasattr(value, "units"):
+                raise ValueError(
+                    f"`{name}` already has units ({value}). Give either a bare number with units_in, or a quantity without."
+                )
+            bound.arguments[name] = pQ(value, units)
 
-        # force to list
-        args_to_model_func = list(args_to_model_func)
+        result = self.model_function(*bound.args, **bound.kwargs)
 
-        if units_in is not None:
-            # convert all arguments passed in to PAGOSQuantity objects
-            for i, (argname, val) in enumerate(
-                zip(self.modelfunc_params[1:], args_to_model_func[1:]), start=1
-            ):
-                # we skip the first element of args_to_model_func, as this must be the tracer,
-                # which has no units
-                if isinstance(val, Number):
-                    args_to_model_func[i] = pQ(val, units_in[argname])
-            # the keyword arguments, if they have units, will take units
-            for k in kwargs_to_model_func:  # noqa: PLC0206
-                if isinstance(kwargs_to_model_func[k], Number):
-                    kwargs_to_model_func[k] = pQ(kwargs_to_model_func[k], units_in[k])
-
-        result = self.model_function(*args_to_model_func, **kwargs_to_model_func)
-
-        if units_out != "default":
-            return result.to(units_out)
-        else:
+        if units_out == "default" or units_out is None:
             return result
+        return result.to(units_out)
 
     def _fit(
         self,
@@ -686,9 +694,13 @@ class TracerModel:
             ]
             if len(where_unit) == 0:
                 tracer_unit_index = None
-                if do_warnings:
+                if do_warnings and self.default_units_out is not None:
                     warn_no_tr_units.append(tracername)
             else:
+                if self.default_units_out is None:
+                    raise ValueError(
+                        f"The data has a units column for {tracername} ({headers[where_unit[0]]}), but the model's output has no units to convert it to."
+                    )
                 tracer_unit_index = where_unit[0]
                 if len(where_unit) > 1 and do_warnings:
                     warn_many_tr_units.append((tracername, headers[tracer_unit_index]))
@@ -753,11 +765,15 @@ class TracerModel:
             ]
             if len(where_unit) == 0:
                 par_unit_index = None
-                if do_warnings:
+                if do_warnings and self.default_units_in[parname] is not None:
                     warn_no_fr_units.append(
                         (parname, format_units(self.default_units_in[parname]))
                     )
             else:
+                if self.default_units_in[parname] is None:
+                    raise ValueError(
+                        f"The data has a units column for {parname} ({headers[where_unit[0]]}), but the model has no units for {parname} to convert it to."
+                    )
                 par_unit_index = where_unit[0]
                 if len(where_unit) > 1 and do_warnings:
                     warn_many_fr_units.append((parname, headers[par_unit_index]))
