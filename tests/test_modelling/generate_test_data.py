@@ -1,93 +1,62 @@
+"""Generates simulated test data for the built-in models: tests/assets/data_for_<MODEL>.csv.
+
+Each sample is a forward run of the model. Its parameters are drawn uniformly within
+physical ranges, and the tracer concentrations are written exactly as the model
+computes them, so fits to this data must recover the parameters. The tracer errors
+are 0.5-2% of the concentrations.
+
+Run from the repository root: python tests/test_modelling/generate_test_data.py
+"""
+
 import numpy as np
-from pagos.old_gas import calc_Ceq, abn
-from pagos.old_core import pQ
 import pandas as pd
 
-from pagos.old_core import set_warn_nonmult
+from pagos.builtin_models import ce_model, od_model, pd_model, pr_model, ua_model
 
-set_warn_nonmult(False)
+N_SAMPLES = 8
+TRACERS = ["He", "Ne", "Ar", "Kr", "Xe"]
 
-Ss = np.random.uniform(low=0, high=40, size=20)
-Ts = np.random.uniform(low=8, high=15, size=20)
-ps = np.random.uniform(low=0.95, high=1.05, size=20)
-As = np.random.uniform(low=0, high=5e-4, size=20)
+# physical ranges (low, high) of the parameters, in the units written to the files
+RANGES = {
+    "T": (4, 30),  # degC
+    "S": (0, 35),  # permille
+    "p": (980, 1040),  # mbar
+    "A": (0, 1e-3),  # mol/kg
+    # dimensionless parameters, strictly between 0 and 1 (see draw_parameter)
+    "FPR": (0, 1),
+    "FPD": (0, 1),
+    "beta": (0, 1),
+    "POD": (0, 1),
+    "F": (0, 1),
+}
 
-Hes = np.array(
-    [
-        calc_Ceq("He", Ts[i], Ss[i], ps[i]).value + As[i] * abn("He").value
-        for i in range(20)
-    ]
-)
-Nes = np.array(
-    [
-        calc_Ceq("Ne", Ts[i], Ss[i], ps[i]).value + As[i] * abn("Ne").value
-        for i in range(20)
-    ]
-)
-Ars = np.array(
-    [
-        calc_Ceq("Ar", Ts[i], Ss[i], ps[i]).value + As[i] * abn("Ar").value
-        for i in range(20)
-    ]
-)
-Krs = np.array(
-    [
-        calc_Ceq("Kr", Ts[i], Ss[i], ps[i]).value + As[i] * abn("Kr").value
-        for i in range(20)
-    ]
-)
-Xes = np.array(
-    [
-        calc_Ceq("Xe", Ts[i], Ss[i], ps[i]).value + As[i] * abn("Xe").value
-        for i in range(20)
-    ]
-)
+MODELS = {"UA": ua_model, "PR": pr_model, "PD": pd_model, "OD": od_model, "CE": ce_model}
 
-He_errs = Hes * np.random.uniform(0.005, 0.02, size=20)
-Ne_errs = Nes * np.random.uniform(0.005, 0.02, size=20)
-Ar_errs = Ars * np.random.uniform(0.005, 0.02, size=20)
-Kr_errs = Krs * np.random.uniform(0.005, 0.02, size=20)
-Xe_errs = Xes * np.random.uniform(0.005, 0.02, size=20)
+# a fixed seed, so that running the script again gives the same files
+rng = np.random.default_rng(seed=2026)
 
-# generate some noise around regressors
-Ss = Ss * np.random.normal(loc=1, scale=0.3, size=20)
-ps = ps * np.random.normal(loc=1, scale=0.3, size=20)
 
-data_out = pd.DataFrame(
-    np.array(
-        [
-            Hes,
-            He_errs,
-            Nes,
-            Ne_errs,
-            Ars,
-            Ar_errs,
-            Krs,
-            Kr_errs,
-            Xes,
-            Xe_errs,
-            Ss,
-            ps,
-            Ts,
-            As,
+def draw_parameter(name: str) -> np.ndarray:
+    low, high = RANGES[name]
+    values = rng.uniform(low, high, size=N_SAMPLES)
+    # uniform() can return `low` itself: redraw those, so that every value is strictly
+    # above the lower bound (it is always strictly below the upper bound)
+    while np.any(values == low):
+        values[values == low] = rng.uniform(low, high, size=np.sum(values == low))
+    return values
+
+
+for model_name, model in MODELS.items():
+    parameters = model.modelfunc_params[1:]  # all but the gas
+    data = pd.DataFrame({p: draw_parameter(p) for p in parameters})
+    data["p unit"] = "mbar"
+
+    for tracer in TRACERS:
+        # concentrations in the model's default units out (mol/kg of the tracer)
+        data[tracer] = [
+            model.run(tracer, **row, units_in={"p": "mbar"}).magnitude
+            for row in data[parameters].to_dict("records")
         ]
-    ).transpose(),
-    columns=[
-        "He",
-        "He err",
-        "Ne",
-        "Ne err",
-        "Ar",
-        "Ar err",
-        "Kr",
-        "Kr err",
-        "Xe",
-        "Xe err",
-        "S",
-        "p",
-        "T (true)",
-        "A (true)",
-    ],
-)
+        data[f"{tracer} err"] = data[tracer] * rng.uniform(0.005, 0.02, size=N_SAMPLES)
 
-data_out.to_csv("tests/test_modelling/test_data.csv")
+    data.to_csv(f"tests/assets/data_for_{model_name}.csv", index=False)
