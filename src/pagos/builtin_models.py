@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import numpy as np
 
-from pagos.old_core import PAGOSQuantity, set_warn_nonmult, unit_aware
-from pagos.old_gas import Gas, abn, calc_Ceq, calc_Sc
+from pagos.core import unit_aware
+from pagos.gas import abn, calc_Ceq, calc_Sc
 from pagos.modelling import TracerModel
-from pagos.old_water import calc_kinvisc
+from pagos.units import PAGOSQuantity
+from pagos.water import calc_kinvisc
 
 
 @unit_aware(
     {"gas": None, "T": "degC", "S": "permille", "p": "atm", "A": "mol/kg"}, "mol_gas/kg"
 )
 def ua(
-    gas: Gas | str,
+    gas: str,
     T: float | PAGOSQuantity,
     S: float | PAGOSQuantity,
     p: float | PAGOSQuantity,
@@ -33,7 +34,7 @@ def ua(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (Gas | str): Gas whose concentration should be calculated
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -45,7 +46,7 @@ def ua(
     return calc_Ceq(gas, T, S, p) + A * abn(gas)
 
 
-# ua_model = TracerModel(ua)
+ua_model = TracerModel(ua)
 
 
 @unit_aware(
@@ -61,7 +62,7 @@ def ua(
     "mol_gas/kg",
 )
 def pr(
-    gas: Gas | str,
+    gas: str,
     T: float | PAGOSQuantity,
     S: float | PAGOSQuantity,
     p: float | PAGOSQuantity,
@@ -87,7 +88,7 @@ def pr(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (Gas | str): Gas whose concentration should be calculated
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -107,7 +108,7 @@ def pr(
     )
 
 
-# pr_model = TracerModel(pr)
+pr_model = TracerModel(pr)
 
 
 @unit_aware(
@@ -123,7 +124,7 @@ def pr(
     "mol_gas/kg",
 )
 def pd(
-    gas: Gas | str,
+    gas: str,
     T: float | PAGOSQuantity,
     S: float | PAGOSQuantity,
     p: float | PAGOSQuantity,
@@ -148,7 +149,7 @@ def pd(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (Gas | str): Gas whose concentration should be calculated
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -168,7 +169,7 @@ def pd(
     )
 
 
-# pd_model = TracerModel(pd)
+pd_model = TracerModel(pd)
 
 
 @unit_aware(
@@ -183,7 +184,7 @@ def pd(
     "mol_gas/kg",
 )
 def od(
-    gas: Gas | str,
+    gas: str,
     T: float | PAGOSQuantity,
     S: float | PAGOSQuantity,
     p: float | PAGOSQuantity,
@@ -204,7 +205,7 @@ def od(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (Gas | str): Gas whose concentration should be calculated
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -217,7 +218,7 @@ def od(
     return calc_Ceq(gas, T, S, p) * POD + A * abn(gas)
 
 
-# od_model = TracerModel(od)
+od_model = TracerModel(od)
 
 
 @unit_aware(
@@ -232,7 +233,7 @@ def od(
     "mol_gas/kg",
 )
 def ce(
-    gas: Gas | str,
+    gas: str,
     T: float | PAGOSQuantity,
     S: float | PAGOSQuantity,
     p: float | PAGOSQuantity,
@@ -253,7 +254,7 @@ def ce(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (Gas | str): Gas whose concentration should be calculated
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -268,4 +269,4 @@ def ce(
     return ceq + (1 - F) * A * z / (1 + F * A * z / ceq)
 
 
-# ce_model = TracerModel(ce)
+ce_model = TracerModel(ce)
