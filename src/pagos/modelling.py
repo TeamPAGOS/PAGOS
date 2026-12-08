@@ -8,7 +8,7 @@ from inspect import getfullargspec, signature
 
 import numpy as np
 import pandas as pd
-from lmfit import Parameters, fit_report, minimize
+from lmfit import Parameters, minimize
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 
@@ -867,70 +867,3 @@ class TracerModel:
             tracer_errs_matrix,
         )
 
-
-# +++++++ TESTING ++++++++
-
-if __name__ == "__main__":
-    from pagos.old_gas import calc_Ceq, abn
-    from pagos.old_core import set_warn_nonmult
-
-    set_warn_nonmult(False)
-
-    def ua(gas, T, S, p, A):
-        ceq = calc_Ceq(gas, T, S, p)
-        excess_air = A * abn(gas)
-        return ceq + excess_air
-
-    print(ua("He", 15, 20, 0.97, pQ(2e-4, "mol/kg")))
-
-    ua_model = TracerModel(
-        model_function=ua,
-        default_units_in={"T": "degC", "S": "permille", "p": "atm", "A": "mol/kg"},
-        default_units_out="mol_g/kg",
-    )
-
-    X = ua_model.run("He", pQ(288.15, "K"), 20, 0.97, 2e-4)
-    print(X)
-
-    observations = np.array(
-        [
-            ua_model.run(g, 15, 20, 0.97, 2e-4).value * np.random.normal(1, 0.1)
-            for g in ["He", "Ne", "Ar", "Kr", "Xe"]
-        ]
-    )
-    errs = observations / 80
-
-    fit_ua = ua_model.fit(
-        fixed_regressors={"S": 20, "p": 0.97},
-        regressors_to_fit={"T": 10, "A": 1e-5},
-        tracers=["He", "Ne", "Ar", "Kr", "Xe"],
-        obs_tr=observations,
-        obs_tr_errs=errs,
-    )
-
-    print(fit_ua.params)
-
-    # THIS WORKS! Note that fit(...) at the moment is does not perform any of the pre-preparation required
-    # for the observations (needs to take in quantities with no units, will not perform any MC stuff,
-    # appropriate conversions need to have been done beforehand). This is intentional and should happen
-    # before fit(...) is called!
-
-    fit_ua = ua_model.fit(
-        fixed_regressors={"S": pQ(20, "g/kg"), "p": pQ(0.97 * 1013.25, "mbar")},
-        regressors_to_fit={"T": pQ(283.15, "K"), "A": 1e-5},
-        tracers=["He", "Ne", "Ar", "Kr", "Xe"],
-        obs_tr=observations,
-        obs_tr_errs=errs,
-    )
-
-    print(fit_ua.params)
-
-    my_data = pd.read_csv("temp/tempdata.csv")
-
-    fit_df_ua = ua_model.fit_dataframe(
-        my_data,
-        ["He", "Ne", "Ar", "Kr", "Xe"],
-        {"T": pQ(283.15, "K"), "A": 1e-5},
-    )
-
-    print(pd.DataFrame(fit_df_ua.get_results(("T", "A"))).compare(my_data[["T", "A"]]))
