@@ -558,6 +558,77 @@ def test_mc_with_relative_error_not_known_at_decoration_raises():
             return mc(error)(a)
 
 
+# Monte Carlo through called functions: h is called by g, g three times by f
+# (the third time inside fixmc, which blocks all MC within it)
+
+C_MC, D_MC = 2.0, 3.0
+
+
+@unit_aware({"T": "K"}, "K")
+def h_mc(T):
+    return C_MC * mc(0.02)(T)
+
+
+@unit_aware({"gas": None, "T": "K"}, "K")
+def g_mc(gas, T):
+    return mc(0.05)(D_MC) * h_mc(T)
+
+
+@unit_aware({"gas": None, "T": "K", "A": "dimensionless"}, "K")
+def f_mc(gas, T, A):
+    return g_mc(gas, T) + A * g_mc(gas, 2 * T) + fixmc(0.01)(g_mc(gas, 3 * T) + mc(0.5)(T))
+
+
+def test_mc_sites_of_called_functions_are_passed_up():
+    assert h_mc.fast.mc_sites == {"_mc_0": 0.02}
+    # g's own, then h's
+    assert g_mc.fast.mc_sites == {"_mc_0": 0.05, "_mc_1": 0.02}
+    # g's two sites for each of the first two calls, then the fixmc; nothing from
+    # inside the fixmc (neither the third call nor mc(0.5))
+    assert f_mc.fast.mc_sites == {"_mc_0": 0.05, "_mc_1": 0.02, "_mc_2": 0.05, "_mc_3": 0.02, "_mc_4": 0.01}
+
+
+def test_each_factor_reaches_its_own_call():
+    # g(x) = D * h(x), h(x) = C * x; with T = 1, A = 1:
+    # f = g(1) + g(2) + (g(3) + 1) = 6 + 12 + 19 = 37
+    assert f_mc.fast("He", 1.0, 1.0) == approx(37)
+    # doubling g's or h's factor in the first call doubles that call only, ...
+    assert f_mc.fast("He", 1.0, 1.0, _mc_0=2.0) == approx(37 + 6)
+    assert f_mc.fast("He", 1.0, 1.0, _mc_1=2.0) == approx(37 + 6)
+    # ... and in the second call the second call only
+    assert f_mc.fast("He", 1.0, 1.0, _mc_2=2.0) == approx(37 + 12)
+    assert f_mc.fast("He", 1.0, 1.0, _mc_3=2.0) == approx(37 + 12)
+    # the fixmc factor scales its whole expression
+    assert f_mc.fast("He", 1.0, 1.0, _mc_4=2.0) == approx(37 + 19)
+
+
+def test_mc_descriptions_say_where_each_site_comes_from():
+    descriptions = f_mc.fast.mc_descriptions
+    assert list(descriptions) == list(f_mc.fast.mc_sites)
+    assert descriptions["_mc_1"].startswith("mc(0.02)(T) in h_mc, line ")
+    assert "← h_mc(T) in g_mc, line " in descriptions["_mc_1"]
+    assert descriptions["_mc_1"].endswith(" in f_mc, line " + descriptions["_mc_0"].split()[-1])
+    assert "g_mc(gas, 2 * T) in f_mc" in descriptions["_mc_2"]
+    assert descriptions["_mc_4"].startswith("fixmc(0.01)(")
+
+
+def test_mc_called_function_defined_after_the_caller_raises(tmp_path, monkeypatch):
+    (tmp_path / "late_definition.py").write_text(
+        "from pagos.core import unit_aware, mc\n"
+        "\n"
+        "@unit_aware({'T': 'K'}, 'K')\n"
+        "def caller(T):\n"
+        "    return later(T)\n"
+        "\n"
+        "@unit_aware({'T': 'K'}, 'K')\n"
+        "def later(T):\n"
+        "    return mc(0.02)(T)\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    with raises(NameError, match="calls `later`, which is not defined yet"):
+        __import__("late_definition")
+
+
 # Normal mode: quantities out, quantities (or bare numbers in default units) in
 
 

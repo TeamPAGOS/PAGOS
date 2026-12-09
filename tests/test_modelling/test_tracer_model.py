@@ -225,3 +225,38 @@ def test_fit_dataframe_with_mc_in_the_model(monkeypatch):
     # the factors come from N(1, 0.05)
     assert factors[0].mean() == approx(1, abs=0.03)
     assert factors[0].std() == approx(0.05, abs=0.015)
+
+
+@unit_aware({"gas": None}, "mol_g/mol")
+def half_abundance_with_mc(gas):
+    return mc(0.05)(abn(gas)) / 2
+
+
+@unit_aware({"gas": None} | UNITS_IN, "mol_g/kg")
+def ua_with_two_mc_calls(gas, T, S, p, A):
+    # the same function called twice: two independent sources of uncertainty
+    return calc_Ceq(gas, T, S, p) + A * (
+        half_abundance_with_mc(gas) + half_abundance_with_mc(gas)
+    )
+
+
+def test_fit_dataframe_with_mc_in_two_calls_of_one_function(monkeypatch):
+    monkeypatch.setattr(pagos.modelling, "rng", np.random.default_rng(0))
+    assert ua_with_two_mc_calls.fast.mc_sites == {"_mc_0": 0.05, "_mc_1": 0.05}
+
+    T_true, A_true = np.array([8.0]), np.array([5e-4])
+    data = pd.DataFrame({"S": [10.0], "p": [0.98]})
+    for tracer in TRACERS:
+        data[tracer] = [ua_with_two_mc_calls.fast(tracer, 8.0, 10.0, 0.98, 5e-4)]
+
+    nmc = 2000
+    result = TracerModel(ua_with_two_mc_calls).fit_dataframe(
+        data, TRACERS, {"T": 15, "A": 5e-4}, do_warnings=False, tqdm_bar=False, nmc=nmc
+    )
+    A = result.get_results("A")[0]
+
+    # In each draw, A * (factor_1 + factor_2) / 2 = A_true. With independent factors,
+    # their mean scatters by 0.05 / sqrt(2) = 0.035; if both calls shared one
+    # factor (correlated), it would scatter by 0.05.
+    mean_factor = A_true[0] / A
+    assert mean_factor.std() == approx(0.05 / np.sqrt(2), abs=0.004)

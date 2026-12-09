@@ -1,9 +1,12 @@
 import ast
+import builtins
 import copy
 import functools
 import inspect
+import itertools
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from numbers import Integral, Number, Real
 from textwrap import dedent
 
@@ -296,9 +299,9 @@ def mc(relative_error: float):
 
 
 def fixmc(relative_error: float):
-    """Like `mc`, but also blocks any Monte Carlo variation inside `x`, so that `x`
-    varies only by this relative error. (Variation inside called functions is not
-    passed up yet, so for now this behaves exactly like `mc`.)
+    """Like `mc`, but also blocks any Monte Carlo variation inside `x` (from mc()
+    calls and from called functions), so that `x` varies only by this relative
+    error. `fixmc(0)(x)` evaluates `x` without any Monte Carlo variation.
     """
     return lambda x: x
 
@@ -319,31 +322,122 @@ def is_mc_call(node: ast.AST, globs: dict) -> bool:
     return called is mc or called is fixmc
 
 
-def find_mc_sites(func: Callable, source_ast: ast.Module) -> dict:
-    """Finds the calls `mc(r)(x)` and `fixmc(r)(x)` in the source of `func`, and names
-    them `_mc_0`, `_mc_1`, ... in source order. Each call is its own, independent
-    source of uncertainty.
+@dataclass
+class MCSites:
+    """The Monte Carlo sources of uncertainty of a function, from find_mc_sites.
+    Positions are (line, column) in the function's source; they identify a call
+    again in each (per-gas) rewrite of the source."""
 
-    Returns:
-        dict: {(line, column) of the call: (name, relative error)}. The position
-            identifies the call again in each (per-gas) rewrite of the source.
+    # {position of an mc()/fixmc() call in the function: name of its factor}
+    own: dict
+    # {position of a call to a function with sources: {its name: our name}}
+    calls: dict
+    # {name: relative error}, for all sources: own and from called functions
+    errors: dict
+    # {name: where the source is, and through which calls it arrives}
+    descriptions: dict
+
+
+def shorten(text: str, length: int = 60) -> str:
+    return text if len(text) <= length else text[: length - 1] + "…"
+
+
+def called_with_mc_sites(node: ast.Call, func: Callable, namespace: dict, local_names: set):
+    """If `node` calls a function that has Monte Carlo sources (a @unit_aware
+    function, or its .fast), returns its fast version, which holds them; else None.
+
+    Raises NameError if the called name is a global that does not exist yet: a called
+    function must be decorated before the functions that call it, so that its
+    sources are known.
     """
-    calls = [n for n in ast.walk(source_ast) if is_mc_call(n, func.__globals__)]
-    calls.sort(key=lambda n: (n.lineno, n.col_offset))
+    root = node.func
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    if not isinstance(root, ast.Name) or root.id in local_names:
+        return None
+    try:
+        called = eval(ast.unparse(node.func), namespace)
+    except NameError as e:
+        if hasattr(builtins, root.id):
+            return None
+        raise NameError(
+            f"{func.__name__} calls `{ast.unparse(node.func)}`, which is not defined yet. "
+            f"Define it above {func.__name__}: a function must be decorated before the "
+            "functions that call it, so that its Monte Carlo sources are known."
+        ) from e
+    except AttributeError:
+        return None
+    fast = getattr(called, "fast", called)
+    return fast if getattr(fast, "mc_sites", None) else None
 
-    sites = {}
-    for i, node in enumerate(calls):
-        if len(node.func.args) != 1 or len(node.args) != 1:
-            raise ValueError(
-                f"{func.__name__}: write Monte Carlo as mc(relative_error)(value), not `{ast.unparse(node)}`."
-            )
-        try:
-            error = float(eval(ast.unparse(node.func.args[0]), func.__globals__))
-        except Exception as e:
-            raise ValueError(
-                f"{func.__name__}: the relative error in `{ast.unparse(node)}` must be a number or a global constant."
-            ) from e
-        sites[(node.lineno, node.col_offset)] = (f"_mc_{i}", error)
+
+def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
+    """Finds the Monte Carlo sources of uncertainty of `func`, and names them `_mc_0`,
+    `_mc_1`, ... in source order. They are
+    - its own calls `mc(r)(x)` and `fixmc(r)(x)`, and
+    - for each call to a function that has sources, all of that function's sources.
+      Each call gets its own names, so that its draws are independent.
+    Nothing inside `fixmc(r)(...)` is a source: fixmc blocks all MC within it.
+    """
+    namespace = func.__globals__ | inspect.getclosurevars(func).nonlocals
+    fdef = source_ast.body[0]
+    local_names = {a.arg for a in ast.walk(fdef.args) if isinstance(a, ast.arg)} | {
+        n.id for n in ast.walk(fdef) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    }
+
+    # everything inside fixmc(r)(...) is blocked
+    blocked = set()
+    for node in ast.walk(source_ast):
+        if (
+            is_mc_call(node, namespace)
+            and node.args
+            and eval(ast.unparse(node.func.func), namespace) is fixmc
+        ):
+            blocked.update(id(n) for n in ast.walk(node.args[0]))
+
+    # the calls that are sources, or bring sources with them, in source order
+    entries = []  # (node, None) for own mc() calls; (node, fast of callee) for calls
+    for node in ast.walk(source_ast):
+        if not isinstance(node, ast.Call) or id(node) in blocked:
+            continue
+        if is_mc_call(node, namespace):
+            entries.append((node, None))
+        elif (callee := called_with_mc_sites(node, func, namespace, local_names)) is not None:
+            entries.append((node, callee))
+    entries.sort(key=lambda entry: (entry[0].lineno, entry[0].col_offset))
+
+    sites = MCSites(own={}, calls={}, errors={}, descriptions={})
+    names = (f"_mc_{i}" for i in itertools.count())
+    for node, callee in entries:
+        position = (node.lineno, node.col_offset)
+        line = func.__code__.co_firstlineno + node.lineno - 1
+        where = f"{shorten(ast.unparse(node))} in {func.__name__}, line {line}"
+        if callee is None:
+            if len(node.func.args) != 1 or len(node.args) != 1:
+                raise ValueError(
+                    f"{func.__name__}: write Monte Carlo as mc(relative_error)(value), "
+                    f"not `{ast.unparse(node)}`."
+                )
+            try:
+                error = float(eval(ast.unparse(node.func.args[0]), namespace))
+            except Exception as e:
+                raise ValueError(
+                    f"{func.__name__}: the relative error in `{ast.unparse(node)}` "
+                    "must be a number or a global constant."
+                ) from e
+            name = next(names)
+            sites.own[position] = name
+            sites.errors[name] = error
+            sites.descriptions[name] = where
+        else:
+            sites.calls[position] = {}
+            for callee_name, error in callee.mc_sites.items():
+                name = next(names)
+                sites.calls[position][callee_name] = name
+                sites.errors[name] = error
+                sites.descriptions[name] = (
+                    f"{callee.mc_descriptions[callee_name]} ← {where}"
+                )
     return sites
 
 
@@ -353,7 +447,7 @@ def rewrite_function(
     gas: str | None,
     input_units: dict | None,
     output_units,
-    mc_sites: dict,
+    mc_sites: MCSites,
     debug: bool = False,
 ) -> Callable:
     """Rewrites `func` so that all unit conversions are inlined as plain arithmetic,
@@ -368,7 +462,7 @@ def rewrite_function(
             generic gas units (e.g. mol_g) become specific (e.g. mol_He).
         input_units (dict | None): default units of the parameters of `func`
         output_units: units that `func` returns
-        mc_sites (dict): the Monte Carlo calls in `func`, from find_mc_sites
+        mc_sites (MCSites): the Monte Carlo sources of `func`, from find_mc_sites
         debug (bool): print the cycle count and graph the tree on changes
     """
     _ast = copy.deepcopy(source_ast)
@@ -385,13 +479,13 @@ def rewrite_function(
     # Each Monte Carlo call mc(r)(x) becomes x * _mc_i (see UnitAssignmentVisitor.
     # visit_Call), where _mc_i is a new keyword-only parameter. Its default, 1, means
     # no MC. It is dimensionless, so it is given to the visitor as an input with units.
-    for name, _ in mc_sites.values():
+    for name in mc_sites.errors:
         _ast.body[0].args.kwonlyargs.append(ast.arg(arg=name))
         _ast.body[0].args.kw_defaults.append(ast.Constant(1.0))
-    if mc_sites:
+    if mc_sites.errors:
         dimensionless = ureg.Unit("dimensionless")
         input_units = (input_units or {}) | {
-            name: dimensionless for name, _ in mc_sites.values()
+            name: dimensionless for name in mc_sites.errors
         }
 
     # Find the instances of when the function makes an assignment
@@ -477,10 +571,12 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
             dispatch.specialised = specialised
             fast = dispatch
 
-        # The sources of uncertainty, {name of the factor: relative error}, for callers
-        # that draw the factors (e.g. TracerModel). Only the fast version takes
+        # The sources of uncertainty, {name of the factor: relative error}, and where
+        # each comes from, for callers that draw the factors (e.g. TracerModel) and
+        # for the user. Only the fast version takes
         # factors: normal mode always gives the same result (all factors 1).
-        fast.mc_sites = dict(mc_sites.values())
+        fast.mc_sites = mc_sites.errors
+        fast.mc_descriptions = mc_sites.descriptions
 
         # normal mode (quantities in and out) around the fast version
         return add_unit_layer(func, fast, input_units, output_units)
@@ -590,7 +686,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         func: Callable,
         input_units: dict | None,
         output_units,
-        mc_sites: dict,
+        mc_sites: MCSites,
         locals: dict,
         debug: bool,
         gas: str | None,
@@ -1020,7 +1116,10 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         # A Monte Carlo call, mc(r)(x), becomes x * _mc_i: the factor _mc_i is passed
         # in as an argument (1 without MC). It is dimensionless, so x keeps its units.
         if is_mc_call(node, self.func.__globals__):
-            name, _ = self.mc_sites[(node.lineno, node.col_offset)]
+            name = self.mc_sites.own.get((node.lineno, node.col_offset))
+            # inside a fixmc(r)(...), MC is blocked: mc(r)(x) is just x
+            if name is None:
+                return self.visit(node.args[0])
             factor = ast.Name(id=name, ctx=ast.Load())
             product = ast.BinOp(left=node.args[0], op=ast.Mult(), right=factor)
             for new_node in (factor, factor.ctx, product, product.op):
@@ -1075,6 +1174,20 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 fast_attribute = ast.Attribute(value=node.func, attr="fast", ctx=load)
                 fast_attribute.units = UNASSIGNED
                 node.func = ast.copy_location(fast_attribute, node.func)
+
+            # Pass our Monte Carlo factors on to the called function's sources, e.g.
+            # g.fast(..., _mc_0=_mc_3) (see find_mc_sites). Calls inside fixmc(...)
+            # have none, so the called function keeps its defaults of 1 there.
+            present = {keyword.arg for keyword in node.keywords}
+            passed = self.mc_sites.calls.get((node.lineno, node.col_offset), {})
+            for callee_name, our_name in passed.items():
+                if callee_name in present:  # added in an earlier cycle
+                    continue
+                value = ast.Name(id=our_name, ctx=ast.Load())
+                keyword = ast.keyword(arg=callee_name, value=value)
+                for new_node in (value, value.ctx, keyword):
+                    new_node.units = UNASSIGNED
+                node.keywords.append(ast.copy_location(keyword, node))
 
             # output units of the called function, made specific to a gas if
             # they are generic. NB: this assumes the called function is called
