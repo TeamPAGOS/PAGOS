@@ -12,6 +12,7 @@ from lmfit import Parameters, minimize
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 
+from pagos.batch_fit import VectorisedWithFallback, lmdif
 from pagos.core import (
     convert_and_get_magnitude,
     format_units,
@@ -527,6 +528,20 @@ class TracerModel:
                 data.index, regressors_to_fit, nmc, logslist=logslist
             )
 
+            # all draws of all samples in one batched fit; the batched fit does not
+            # log (yet), so with logging, fit one problem at a time with lmfit below
+            if not logging:
+                return self._fit_dataframe_mc_batched(
+                    out_dfs,
+                    tracers,
+                    regressors_to_fit,
+                    regr_to_fit_bounds,
+                    tracer_obs_cubematrix,
+                    tracer_obs_matrix,
+                    fixed_regressor_cubedict,
+                    mc_factor_draws,
+                )
+
             # loading bar, increments on every mc variation of the input parameters
             if tqdm_bar:
                 _range_nmc = tqdm(range(nmc))
@@ -642,6 +657,66 @@ class TracerModel:
                 out_df.set_results(params_out_j, j, 0)
 
             return out_df
+
+    def _fit_dataframe_mc_batched(
+        self,
+        out_dfs: FitDataFrameResult,
+        tracers: list,
+        regressors_to_fit: dict,
+        regr_to_fit_bounds: dict | None,
+        tracer_obs_cubematrix: np.ndarray,
+        tracer_obs_matrix: np.ndarray,
+        fixed_regressor_cubedict: dict,
+        mc_factor_draws: dict,
+    ) -> FitDataFrameResult:
+        """
+        The Monte Carlo fits of fit_dataframe, all draws of all samples in one
+        batched fit (pagos.batch_fit.lmdif, the algorithm lmfit uses). Problem
+        i = k * n_samples + j is draw k of sample j.
+        """
+        nmc, n_tracers, n_samples = tracer_obs_cubematrix.shape
+        N = nmc * n_samples
+        names = list(regressors_to_fit)
+
+        # inputs of every problem, flattened to problem order
+        obs = tracer_obs_cubematrix.transpose(0, 2, 1).reshape(N, n_tracers)
+        # residuals normalised by the measured values, not by the errors: see
+        # the comment at obs_tr_errs in fit_dataframe
+        measured = np.tile(tracer_obs_matrix.T, (nmc, 1))
+        fixed = {r: values.reshape(N) for r, values in fixed_regressor_cubedict.items()}
+        factors = {name: np.repeat(draws, n_samples) for name, draws in mc_factor_draws.items()}
+
+        bounds = regr_to_fit_bounds or {}
+        lower = np.array([bounds.get(r, (-np.inf, np.inf))[0] for r in names], dtype=float)
+        upper = np.array([bounds.get(r, (-np.inf, np.inf))[1] for r in names], dtype=float)
+        p0 = np.tile([regressors_to_fit[r] for r in names], (N, 1)).astype(float)
+
+        model = VectorisedWithFallback(self.model_function.fast)
+
+        def residuals(p, idx):
+            kwargs = (
+                {r: values[idx] for r, values in fixed.items()}
+                | {r: p[:, i] for i, r in enumerate(names)}
+                | {name: values[idx] for name, values in factors.items()}
+            )
+            mod = np.column_stack([model(tr, **kwargs) for tr in tracers])
+            return (mod - obs[idx]) / measured[idx]
+
+        result = lmdif(residuals, p0, lower, upper)
+
+        # fits where the model was not finite give NaN (as ValueErrors and
+        # OverflowErrors do in a fit with lmfit)
+        failed = result.info < 0
+        params = np.where(failed[:, None], np.nan, result.p)
+        for k in range(nmc):
+            out_dfs.mc_frames[k].iloc[:, :] = params[k * n_samples : (k + 1) * n_samples]
+
+        n_maxfev = int(np.sum(result.info == 5))
+        print(
+            f"Completed fitting DataFrame: {failed.sum()} of {N} fits failed (model not finite) and are NaN, "
+            f"{n_maxfev} stopped at the maximum number of model evaluations ({100 * (1 - failed.mean()):.1f}% success rate)"
+        )
+        return out_dfs
 
     def prepare_dataframe_for_fitting(
         self,
