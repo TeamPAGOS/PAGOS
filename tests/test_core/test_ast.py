@@ -421,6 +421,22 @@ def test_AST_with_unit_aware_functions_with_the_same_name():
     assert myfunc37.fast(1) == approx(1)
 
 
+# a global with the same name as a local variable in the test below
+shadowed = 5.0
+
+
+def test_AST_with_local_variable_with_the_same_name_as_a_global():
+    @unit_aware({"a": "m"}, "m")
+    def myfunc_shadowing(a):
+        # the units of length_in_cm(a) are not known in the first cycle, so the local
+        # `shadowed` must be recognised as local by its assignment alone
+        shadowed = length_in_cm(a)
+        return shadowed + a
+
+    # 1 m + 1 m = 2 m (the global `shadowed`, 5.0, must not be used)
+    assert myfunc_shadowing.fast(1) == approx(2)
+
+
 def test_AST_with_keyword_arguments_to_unit_aware_function():
     @unit_aware({"a": "km", "b": "s^-1"}, "m/s")
     def myfunc38(a, b):
@@ -560,6 +576,7 @@ if __name__ == "__main__":
     test_AST_with_aliased_unit_aware_function()
     test_AST_with_decorator_written_through_module_or_alias()
     test_AST_with_unit_aware_functions_with_the_same_name()
+    test_AST_with_local_variable_with_the_same_name_as_a_global()
     test_AST_with_keyword_arguments_to_unit_aware_function()
     test_AST_with_decorator_units_in_different_order_than_parameters()
     test_AST_with_unary_minus()

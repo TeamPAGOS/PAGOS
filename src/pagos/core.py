@@ -632,6 +632,13 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         # important because we will need to access the module later when running
         # load statements
         self._module = node
+        # Python's rule: a name assigned anywhere in a function is local throughout
+        # it, so it never refers to a global of the same name (see is_static_global)
+        self.assigned_names = {
+            n.id
+            for n in ast.walk(node)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+        }
         return self.generic_visit(node)
 
     def visit_FunctionDef(self, node):
@@ -654,13 +661,14 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         have exactly one value, so are just overwritten once here. Non_static expressions
         return `False`.
         """
-        # a global name, as long as no argument or local variable shadows it
+        # a global name, as long as no argument or local variable shadows it. (Local
+        # variables are all assigned names, not only those whose units are known yet.)
         if isinstance(node, ast.Name):
             arguments = inspect.signature(self.func).parameters
             return (
                 node.id in self.func.__globals__
                 and node.id not in arguments
-                and node.id not in self.local_variables
+                and node.id not in self.assigned_names
             )
         # an attribute of something static, e.g. ureg.K
         if isinstance(node, ast.Attribute):
