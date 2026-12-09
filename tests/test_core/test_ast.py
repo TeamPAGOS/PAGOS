@@ -292,40 +292,6 @@ def test_AST_with_zero_and_offset_units():
     assert myfunc27.fast(10) == approx(283.15)
 
 
-def test_AST_with_variable_holding_zero_takes_any_units():
-    @unit_aware({"a": "kg"}, "g")
-    def started_at_zero(a):
-        total = 0
-        total = total + a
-        return total
-
-    # total holds a literal 0, which takes the units of a: 0 + 1 kg = 1000 g
-    assert started_at_zero.fast(1) == approx(1000)
-
-
-def test_AST_with_variable_holding_zero_in_loop():
-    @unit_aware({"a": "kg"}, "g")
-    def summed_in_loop(a):
-        total = 0
-        for _ in range(3):
-            total = total + a
-        return total
-
-    # 3 * 1 kg = 3000 g
-    assert summed_in_loop.fast(1) == approx(3000)
-
-
-def test_AST_with_variable_no_longer_holding_zero_raises():
-    # once total holds 5, it is a plain number again, which cannot be added to kg
-    with raises(DimensionalityError):
-
-        @unit_aware({"a": "kg"}, "g")
-        def reassigned_to_nonzero(a):
-            total = 0
-            total = 5
-            return total + a
-
-
 def test_AST_with_nan_takes_any_units():
     @unit_aware({"a": "kg"}, "g")
     def myfunc32(a):

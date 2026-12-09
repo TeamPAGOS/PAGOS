@@ -640,12 +640,7 @@ def is_0_or_nan_literal(node: ast.AST) -> bool:
 
     As in Pint, a bare zero or NaN is valid in any units: it simply takes the units
     of whatever it is combined with (in `T + 0`, the 0 is 0 degC if T is in degC).
-
-    This includes a variable that holds a literal zero, e.g. `total` in `total + T`
-    after `total = 0` (marked by UnitAssignmentVisitor.visit_Name).
     """
-    if getattr(node, "holds_zero", False):
-        return True
     if not (
         isinstance(node, ast.Constant)
         and isinstance(node.value, Real)
@@ -879,9 +874,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             for n in ast.walk(node)
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
         }
-        # the variables that currently hold a literal zero or NaN, in source order
-        # (see visit_Assign); like a literal zero, they take any units
-        self.zero_variables = set()
         return self.generic_visit(node)
 
     def visit_FunctionDef(self, node):
@@ -1012,9 +1004,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             # (checked before 1.d, so that arguments re-assigned inside the
             # function, e.g. a = a.to("g"), get their new units)
             elif node.id in self.local_variables:
-                # a variable that holds a literal zero (e.g. after total = 0) takes
-                # any units, like the zero itself (see is_0_or_nan_literal)
-                node.holds_zero = node.id in self.zero_variables
                 # This finds Load nodes corresponding to previous Store nodes which
                 # stored unit information
                 if node.units is UNASSIGNED:
@@ -1166,15 +1155,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         for _ in pairs:
             self.assigning.pop()
-
-        # After the right-hand side (so that in total = total + T, total still holds
-        # its zero): a variable assigned a literal zero or NaN takes any units until
-        # it is assigned something else.
-        for name_node, _ in pairs:
-            if is_0_or_nan_literal(to_return.value):
-                self.zero_variables.add(name_node.id)
-            else:
-                self.zero_variables.discard(name_node.id)
         return to_return
 
     def visit_Call(self, node: ast.Call):
@@ -1585,13 +1565,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
     def visit_Return(self, node: ast.Return):
 
-        # This blocks conversion if variable has been re-assigned on this pass,
-        # giving the variables one more cycle to be updated before conversion
-        # (checked first, so that out-of-date units, e.g. those of total after
-        # total = 0, are not checked against the output units)
-        if isinstance(node.value, ast.Name) and node.value.id in self.convertlock:
-            return self.generic_visit(node)
-
         # this performs conversion according to units_out
         ret_node = copy.copy(node)
         ur = node.value.units
@@ -1605,6 +1578,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             new_value_node = self.convert_node_units(node.value, uo)
             ret_node = ast.Return(new_value_node)
             ret_node.units = new_value_node.units
+
+        # This blocks conversion if variable has been re-assigned on this pass,
+        # giving the variables one more cycle to be updated before conversion
+        if isinstance(node.value, ast.Name) and node.value.id in self.convertlock:
+            return self.generic_visit(node)
 
         return self.generic_visit(ret_node)
 
