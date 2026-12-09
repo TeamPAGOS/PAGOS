@@ -336,6 +336,40 @@ class MCSites:
     errors: dict
     # {name: where the source is, and through which calls it arrives}
     descriptions: dict
+    # {name: why}, for sources whose one factor is used several times in one
+    # evaluation (e.g. in a loop): a structural correlation
+    shared: dict
+
+
+def repeated_nodes(func: Callable, fdef: ast.FunctionDef) -> dict:
+    """The nodes of `fdef` that a loop or comprehension evaluates more than once.
+
+    Returns:
+        dict: {id(node): where that loop is}
+    """
+    repeated = {}
+    for loop in ast.walk(fdef):
+        if isinstance(loop, (ast.For, ast.AsyncFor)):
+            parts = loop.body  # not loop.iter, which is evaluated once
+        elif isinstance(loop, ast.While):
+            parts = [loop.test, *loop.body]
+        elif isinstance(loop, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            results = [loop.key, loop.value] if isinstance(loop, ast.DictComp) else [loop.elt]
+            # everything but the first iterable, which is evaluated once
+            parts = results + [
+                part
+                for i, generator in enumerate(loop.generators)
+                for part in (*generator.ifs, *([generator.iter] if i else []))
+            ]
+        else:
+            continue
+        kind = "loop" if isinstance(loop, (ast.For, ast.AsyncFor, ast.While)) else "comprehension"
+        line = func.__code__.co_firstlineno + loop.lineno - 1
+        for part in parts:
+            for node in ast.walk(part):
+                # nested loops: keep the outermost, found first by ast.walk
+                repeated.setdefault(id(node), f"the {kind} in {func.__name__}, line {line}")
+    return repeated
 
 
 def shorten(text: str, length: int = 60) -> str:
@@ -378,6 +412,8 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
     - for each call to a function that has sources, all of that function's sources.
       Each call gets its own names, so that its draws are independent.
     Nothing inside `fixmc(r)(...)` is a source: fixmc blocks all MC within it.
+    A source evaluated several times in one evaluation (in a loop or comprehension)
+    has one factor for all of them: it is marked as shared (a structural correlation).
     """
     namespace = func.__globals__ | inspect.getclosurevars(func).nonlocals
     fdef = source_ast.body[0]
@@ -406,7 +442,10 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
             entries.append((node, callee))
     entries.sort(key=lambda entry: (entry[0].lineno, entry[0].col_offset))
 
-    sites = MCSites(own={}, calls={}, errors={}, descriptions={})
+    # one factor used for every pass of a loop: a structural correlation
+    repeated = repeated_nodes(func, fdef)
+
+    sites = MCSites(own={}, calls={}, errors={}, descriptions={}, shared={})
     names = (f"_mc_{i}" for i in itertools.count())
     for node, callee in entries:
         position = (node.lineno, node.col_offset)
@@ -429,6 +468,8 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
             sites.own[position] = name
             sites.errors[name] = error
             sites.descriptions[name] = where
+            if id(node) in repeated:
+                sites.shared[name] = f"one factor for all passes of {repeated[id(node)]}"
         else:
             sites.calls[position] = {}
             for callee_name, error in callee.mc_sites.items():
@@ -438,6 +479,10 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
                 sites.descriptions[name] = (
                     f"{callee.mc_descriptions[callee_name]} ← {where}"
                 )
+                if id(node) in repeated:
+                    sites.shared[name] = f"one factor for all passes of {repeated[id(node)]}"
+                elif callee_name in callee.mc_shared:
+                    sites.shared[name] = callee.mc_shared[callee_name]
     return sites
 
 
@@ -577,6 +622,7 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
         # factors: normal mode always gives the same result (all factors 1).
         fast.mc_sites = mc_sites.errors
         fast.mc_descriptions = mc_sites.descriptions
+        fast.mc_shared = mc_sites.shared
 
         # normal mode (quantities in and out) around the fast version
         return add_unit_layer(func, fast, input_units, output_units)

@@ -612,6 +612,55 @@ def test_mc_descriptions_say_where_each_site_comes_from():
     assert descriptions["_mc_4"].startswith("fixmc(0.01)(")
 
 
+# Structural correlations: one factor used several times in one evaluation
+
+
+@unit_aware({"T": "K"}, "K")
+def part_mc(T):
+    return mc(0.02)(T)
+
+
+@unit_aware({"T": "K"}, "K")
+def with_loop_mc(T):
+    total = 0 * T
+    for _ in range(3):
+        total = total + part_mc(T) + mc(0.01)(T)
+    return total + part_mc(T)
+
+
+@unit_aware({"T": "K"}, "K")
+def with_comprehension_mc(T):
+    return sum([part_mc(T) for _ in range(3)]) + mc(0.03)(T)
+
+
+@unit_aware({"T": "K"}, "K")
+def calls_shared_mc(T):
+    return with_loop_mc(T) + fixmc(0.1)(with_comprehension_mc(T))
+
+
+def test_mc_in_a_loop_is_marked_as_shared():
+    # part_mc(T) and mc(0.01) in the loop are shared, part_mc(T) after it is not
+    assert list(with_loop_mc.fast.mc_shared) == ["_mc_0", "_mc_1"]
+    assert with_loop_mc.fast.mc_shared["_mc_0"].startswith("one factor for all passes of the loop in with_loop_mc")
+    # one factor for all three passes
+    assert with_loop_mc.fast(1.0) == approx(7)
+    assert with_loop_mc.fast(1.0, _mc_0=2.0) == approx(10)
+
+
+def test_mc_in_a_comprehension_is_marked_as_shared():
+    # mc(0.03) is outside the comprehension
+    assert list(with_comprehension_mc.fast.mc_shared) == ["_mc_0"]
+    assert "the comprehension in with_comprehension_mc" in with_comprehension_mc.fast.mc_shared["_mc_0"]
+
+
+def test_shared_marks_are_passed_up():
+    # from with_loop_mc; with_comprehension_mc is inside fixmc, so not a source
+    assert calls_shared_mc.fast.mc_shared == {
+        "_mc_0": with_loop_mc.fast.mc_shared["_mc_0"],
+        "_mc_1": with_loop_mc.fast.mc_shared["_mc_1"],
+    }
+
+
 def test_mc_called_function_defined_after_the_caller_raises(tmp_path, monkeypatch):
     (tmp_path / "late_definition.py").write_text(
         "from pagos.core import unit_aware, mc\n"
