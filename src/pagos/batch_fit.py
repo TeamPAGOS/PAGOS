@@ -7,9 +7,56 @@ one Monte Carlo draw, and M is its number of tracers). Parameter arrays have sha
 (N, P) and residual arrays (N, M).
 """
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
+
+
+class VectorisedWithFallback:
+    """
+    Calls a function on arrays, one element per problem; if that raises, warns once
+    and from then on calls it one problem at a time, with plain numbers.
+
+    For model functions written like the maths, e.g. with `if S > 0.005:`, which
+    cannot take arrays. Arguments that are numpy arrays are split into elements;
+    all others (e.g. the gas) are passed unchanged. When calling one problem at a
+    time, a ValueError or ArithmeticError (e.g. OverflowError) gives NaN for that
+    problem only, as fit_dataframe treats them; any other error is raised.
+    """
+
+    def __init__(self, func):
+        self.func = func
+        self.vectorised = True
+
+    def __call__(self, *args, **kwargs):
+        n = max(len(v) for v in (*args, *kwargs.values()) if isinstance(v, np.ndarray))
+        if self.vectorised:
+            try:
+                return np.broadcast_to(np.asarray(self.func(*args, **kwargs), dtype=float), (n,))
+            # any error: arrays fail in many ways (ValueError from `if`, TypeError from
+            # math.exp, ...). A real bug is not hidden: the loop below raises it again.
+            except Exception as e:  # noqa: BLE001
+                self.vectorised = False
+                name = getattr(self.func, "__name__", repr(self.func))
+                warnings.warn(
+                    f"{name} could not be evaluated on arrays ({type(e).__name__}: {e}). "
+                    "It is now evaluated one problem at a time, which is slower. To make it "
+                    "faster, write it with numpy functions that work on arrays (e.g. np.where "
+                    "instead of if on a value).",
+                    stacklevel=2,
+                )
+
+        def element(v, k):
+            return v[k] if isinstance(v, np.ndarray) else v
+
+        out = np.empty(n)
+        for k in range(n):
+            try:
+                out[k] = self.func(*(element(v, k) for v in args), **{key: element(v, k) for key, v in kwargs.items()})
+            except (ValueError, ArithmeticError):
+                out[k] = np.nan
+        return out
 
 
 def to_external(x: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> np.ndarray:

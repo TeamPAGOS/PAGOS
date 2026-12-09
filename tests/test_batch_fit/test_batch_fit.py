@@ -6,6 +6,7 @@ lmdif as a whole against lmfit (which runs MINPACK through scipy.optimize.leasts
 it must evaluate the model at the same sequence of points.
 """
 
+import warnings
 from collections import defaultdict
 
 import numpy as np
@@ -14,7 +15,17 @@ import scipy.linalg
 from lmfit import Parameters, minimize
 from scipy.optimize import leastsq
 
-from pagos.batch_fit import fdjac2, lmdif, lmpar, qrfac, qrsolv, to_external, to_internal
+from pagos.batch_fit import (
+    VectorisedWithFallback,
+    fdjac2,
+    lmdif,
+    lmpar,
+    qrfac,
+    qrsolv,
+    to_external,
+    to_internal,
+)
+from pagos.gas import calc_Sc
 
 rng = np.random.default_rng(2026)
 NO_BOUNDS = (np.full(3, -np.inf), np.full(3, np.inf))
@@ -365,3 +376,44 @@ def test_lmdif_nonfinite_initial_residuals_stop_only_that_problem():
 def test_lmdif_rejects_fewer_residuals_than_parameters():
     with pytest.raises(ValueError, match="Fewer residuals"):
         lmdif(lambda p, idx: p[:, :2], np.ones((5, 3)), *NO_BOUNDS)
+
+
+# --- fallback for models that cannot take arrays ----------------------------------
+
+T_SC, S_SC = np.array([10.0, 12.0, 15.0]), np.array([30.0, 0.0, 35.0])
+
+
+def test_fallback_not_used_for_a_vectorisable_function():
+    f = VectorisedWithFallback(calc_Sc.fast)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = f("He", T_SC, S_SC)
+    assert f.vectorised
+    np.testing.assert_array_equal(out, calc_Sc.fast("He", T_SC, S_SC))
+
+
+def test_fallback_for_an_if_on_a_value_warns_once():
+    # calc_Sc for SF6 uses __calc_Sc_W92, which has `if S > 0.005:`
+    f = VectorisedWithFallback(calc_Sc.fast)
+    with pytest.warns(UserWarning, match="one problem at a time") as record:
+        out = f("SF6", T_SC, S_SC)
+        f("SF6", T_SC, S_SC)
+    assert len(record) == 1
+    assert not f.vectorised
+    np.testing.assert_array_equal(out, [calc_Sc.fast("SF6", t, s) for t, s in zip(T_SC, S_SC)])
+
+
+def test_fallback_value_error_gives_nan_for_that_problem_only():
+    f = VectorisedWithFallback(calc_Sc.fast)
+    with pytest.warns(UserWarning):
+        out = f("SF6", T_SC, np.array([30.0, -1.0, 35.0]))  # __calc_Sc_W92 raises for S < 0
+    assert np.isnan(out[1])
+    assert np.all(np.isfinite(out[[0, 2]]))
+
+
+def test_fallback_does_not_hide_a_real_error():
+    def buggy(T):
+        return undefined_name * T  # noqa: F821
+
+    with pytest.warns(UserWarning), pytest.raises(NameError):
+        VectorisedWithFallback(buggy)(T_SC)
