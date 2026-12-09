@@ -23,6 +23,99 @@ from pagos.units import PAGOSQuantity, pQ, ureg
 rng = np.random.default_rng()
 
 
+def format_mean_std(mean: float, std: float) -> str:
+    """A mean and standard deviation, with the standard deviation to 2 significant
+    figures, e.g. 8.64 ± 0.51 or (4.48 ± 0.17)e-4."""
+    if not (np.isfinite(mean) and np.isfinite(std) and std > 0):
+        return f"{mean:.4g} ± {std:.2g}"
+    # very large or small values get a shared power of ten
+    exponent = int(np.floor(np.log10(abs(mean)))) if mean != 0 else 0
+    if -2 <= exponent < 4:
+        exponent = 0
+    mean, std = mean / 10**exponent, std / 10**exponent
+    decimals = max(0, 1 - int(np.floor(np.log10(std))))
+    text = f"{mean:.{decimals}f} ± {std:.{decimals}f}"
+    return f"({text})e{exponent}" if exponent else text
+
+
+def mc_fit_summary(draws: pd.DataFrame, model_name: str, units: dict, descriptions: dict, shared: dict) -> str:
+    """The summary of a Monte Carlo fit, from its record of draws (see
+    FitDataFrameResult.get_draws). Correlations are calculated within each sample
+    (over its draws), then given as the median (min to max) over all samples.
+
+    Args:
+        draws (DataFrame): the record of draws
+        model_name (str): name of the model function
+        units (dict): units of each fitted parameter
+        descriptions (dict): {mc factor: description}, from the model's .fast.mc_descriptions
+        shared (dict): {mc factor: why}, from the model's .fast.mc_shared
+    """
+    fitted = draws["fitted"]
+    names = list(fitted.columns)
+    by_sample = draws.groupby(level="sample")
+    n_samples = by_sample.ngroups
+    info = draws["fit", "info"]
+
+    # the sources of uncertainty: drawn inputs that vary within a sample, and mc factors
+    labels = {
+        (group, c): f"{c} (drawn)" if group == "drawn" else descriptions[c]
+        for group, c in draws.columns
+        if group in ("drawn", "mc")
+    }
+    varies = by_sample[list(labels)].std().gt(0).any()
+    sources = [s for s in labels if varies[s]]
+
+    def over_samples(values) -> str:
+        values = np.asarray(values, dtype=float)
+        if np.all(np.isnan(values)):
+            return "-"
+        if n_samples == 1:
+            return f"{values[0]:.2f}"
+        return f"{np.nanmedian(values):.2f} ({np.nanmin(values):.2f} to {np.nanmax(values):.2f})"
+
+    how = ", median over samples (min to max)" if n_samples > 1 else ""
+    lines = [
+        f"Monte Carlo fit summary: {model_name}, fitted {', '.join(names)}",
+        f"{n_samples} samples x {len(draws) // n_samples} draws = {len(draws)} fits: "
+        f"{np.sum(info > 0) - np.sum(info == 5)} converged, {np.sum(info < 0)} failed (model not finite), "
+        f"{np.sum(info == 5)} stopped at the maximum number of model evaluations",
+        "",
+        "Results per sample (mean ± standard deviation of the draws):",
+    ]
+    stats = fitted.groupby(level="sample").agg(["mean", "std"])
+    results = pd.DataFrame(
+        {f"{p} / {units[p]:~P}": [format_mean_std(m, s) for m, s in stats[p].to_numpy()] for p in names},
+        index=stats.index,
+    )
+    max_rows = 10
+    lines.append(results.head(max_rows).to_string())
+    if len(results) > max_rows:
+        lines.append(f"... and {len(results) - max_rows} more samples (see get_results())")
+
+    if len(names) > 1:
+        lines += ["", f"Spearman rank correlation ρ between fitted parameters{how}:"]
+        rho = {s: g["fitted"].corr(method="spearman") for s, g in by_sample}
+        for i, a in enumerate(names):
+            for b in names[i + 1 :]:
+                lines.append(f"  {a} - {b}: {over_samples([r.loc[a, b] for r in rho.values()])}")
+
+    lines += ["", f"Pearson r² between each source of uncertainty and each fitted parameter{how}:"]
+    r2 = {
+        (s, p): [g[s].corr(g["fitted", p]) ** 2 for _, g in by_sample] for s in sources for p in names
+    }
+    label_width = max(len(labels[s]) for s in sources)
+    cells = {key: over_samples(values) for key, values in r2.items()}
+    cell_width = max(len(c) for c in [*cells.values(), *names]) + 4
+    lines.append("  " + " " * label_width + "".join(f"{p:>{cell_width}}" for p in names))
+    for s in sources:
+        lines.append(f"  {labels[s]:<{label_width}}" + "".join(f"{cells[s, p]:>{cell_width}}" for p in names))
+
+    if shared:
+        lines += ["", "Structural (WARNING: could cause unwanted correlations in your results!):"]
+        lines += [f"  {descriptions[name]}: {why}" for name, why in shared.items()]
+    return "\n".join(lines)
+
+
 class FitDataFrameResult:
     def __init__(
         self,
@@ -73,6 +166,8 @@ class FitDataFrameResult:
 
         # one row per fit of a Monte Carlo procedure, see get_draws
         self.draws: pd.DataFrame | None = None
+        # the fit summary, printed at the end of the fit (see mc_fit_summary)
+        self.summary: str | None = None
 
     def get_draws(self) -> pd.DataFrame | None:
         """The record of a Monte Carlo procedure: one row per fit, indexed by
@@ -621,11 +716,15 @@ class TracerModel:
             ),
         ).sort_index()
 
-        n_maxfev = int(np.sum(result.info == 5))
-        print(
-            f"Completed fitting DataFrame: {failed.sum()} of {N} fits failed (model not finite) and are NaN, "
-            f"{n_maxfev} stopped at the maximum number of model evaluations ({100 * (1 - failed.mean()):.1f}% success rate)"
+        fast = self.model_function.fast
+        out_dfs.summary = mc_fit_summary(
+            out_dfs.draws,
+            self.model_function.__name__,
+            {r: self.default_units_in[r] for r in names},
+            fast.mc_descriptions,
+            fast.mc_shared,
         )
+        print(out_dfs.summary)
         return out_dfs
 
     def prepare_dataframe_for_fitting(

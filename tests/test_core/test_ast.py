@@ -1,5 +1,6 @@
 """Unit tests for the AST manipulation performed in unit_aware."""
 
+import inspect
 from ast import parse
 
 import numpy as np
@@ -605,11 +606,18 @@ def test_each_factor_reaches_its_own_call():
 def test_mc_descriptions_say_where_each_site_comes_from():
     descriptions = f_mc.fast.mc_descriptions
     assert list(descriptions) == list(f_mc.fast.mc_sites)
-    assert descriptions["_mc_1"].startswith("mc(0.02)(T) in h_mc, line ")
-    assert "← h_mc(T) in g_mc, line " in descriptions["_mc_1"]
-    assert descriptions["_mc_1"].endswith(" in f_mc, line " + descriptions["_mc_0"].split()[-1])
-    assert "g_mc(gas, 2 * T) in f_mc" in descriptions["_mc_2"]
-    assert descriptions["_mc_4"].startswith("fixmc(0.01)(")
+
+    # line of the body (decorator, def, return) of each function
+    def body_line(f):
+        return inspect.getsourcelines(f)[1] + 2
+
+    h, g, f = body_line(h_mc), body_line(g_mc), body_line(f_mc)
+    # the value inside mc(r)(...) is abbreviated to 3 letters
+    assert descriptions["_mc_0"] == f"mc(0.05)(D_M...) on line {g} ← g_mc(...) on line {f}"
+    assert descriptions["_mc_1"] == (
+        f"mc(0.02)(T) on line {h} ← h_mc(...) on line {g} ← g_mc(...) on line {f}"
+    )
+    assert descriptions["_mc_4"] == f"fixmc(0.01)(g_m...) on line {f}"
 
 
 # Structural correlations: one factor used several times in one evaluation
@@ -641,7 +649,7 @@ def calls_shared_mc(T):
 def test_mc_in_a_loop_is_marked_as_shared():
     # part_mc(T) and mc(0.01) in the loop are shared, part_mc(T) after it is not
     assert list(with_loop_mc.fast.mc_shared) == ["_mc_0", "_mc_1"]
-    assert with_loop_mc.fast.mc_shared["_mc_0"].startswith("one factor for all passes of the loop in with_loop_mc")
+    assert with_loop_mc.fast.mc_shared["_mc_0"].startswith("one factor for all passes of the loop on line ")
     # one factor for all three passes
     assert with_loop_mc.fast(1.0) == approx(7)
     assert with_loop_mc.fast(1.0, _mc_0=2.0) == approx(10)
@@ -650,7 +658,7 @@ def test_mc_in_a_loop_is_marked_as_shared():
 def test_mc_in_a_comprehension_is_marked_as_shared():
     # mc(0.03) is outside the comprehension
     assert list(with_comprehension_mc.fast.mc_shared) == ["_mc_0"]
-    assert "the comprehension in with_comprehension_mc" in with_comprehension_mc.fast.mc_shared["_mc_0"]
+    assert "the comprehension on line " in with_comprehension_mc.fast.mc_shared["_mc_0"]
 
 
 def test_shared_marks_are_passed_up():

@@ -368,12 +368,13 @@ def repeated_nodes(func: Callable, fdef: ast.FunctionDef) -> dict:
         for part in parts:
             for node in ast.walk(part):
                 # nested loops: keep the outermost, found first by ast.walk
-                repeated.setdefault(id(node), f"the {kind} in {func.__name__}, line {line}")
+                repeated.setdefault(id(node), f"the {kind} on line {line}")
     return repeated
 
 
-def shorten(text: str, length: int = 60) -> str:
-    return text if len(text) <= length else text[: length - 1] + "…"
+def abbreviate(text: str, length: int = 3) -> str:
+    """e.g. calc_Ceq(gas, T, S, p) -> cal..."""
+    return text if len(text) <= length else text[:length] + "..."
 
 
 def called_with_mc_sites(node: ast.Call, func: Callable, namespace: dict, local_names: set):
@@ -450,7 +451,6 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
     for node, callee in entries:
         position = (node.lineno, node.col_offset)
         line = func.__code__.co_firstlineno + node.lineno - 1
-        where = f"{shorten(ast.unparse(node))} in {func.__name__}, line {line}"
         if callee is None:
             if len(node.func.args) != 1 or len(node.args) != 1:
                 raise ValueError(
@@ -467,11 +467,16 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
             name = next(names)
             sites.own[position] = name
             sites.errors[name] = error
-            sites.descriptions[name] = where
+            # e.g. mc(0.01)(cal...) on line 11
+            sites.descriptions[name] = (
+                f"{ast.unparse(node.func)}({abbreviate(ast.unparse(node.args[0]))}) on line {line}"
+            )
             if id(node) in repeated:
                 sites.shared[name] = f"one factor for all passes of {repeated[id(node)]}"
         else:
             sites.calls[position] = {}
+            # e.g. g(...) on line 14
+            where = f"{ast.unparse(node.func)}(...) on line {line}"
             for callee_name, error in callee.mc_sites.items():
                 name = next(names)
                 sites.calls[position][callee_name] = name
