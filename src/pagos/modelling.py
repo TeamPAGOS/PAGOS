@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from copy import deepcopy
 from functools import reduce
 from inspect import getfullargspec, signature
 
@@ -30,7 +29,6 @@ class FitDataFrameResult:
         index: pd.Index,
         regressors_to_fit: list | dict,
         n_mc_draws: int,
-        logslist: list[dict] | None = None,
     ):
         """Holds results of TracerModel.fit_dataframe, when a Monte Carlo procedure has been performed.
 
@@ -38,7 +36,6 @@ class FitDataFrameResult:
             index (Index): `Index` of each `DataFrame` corresponding to one MC draw
             regressors_to_fit (list | dict): Fit parameters
             n_mc_draws (int): Number of MC draws
-            logslist: List of logs for the MC draws
         """
         self.regressors_to_fit = regressors_to_fit
 
@@ -74,7 +71,21 @@ class FitDataFrameResult:
                 )
             ]
 
-        self.logslist = logslist
+        # one row per fit of a Monte Carlo procedure, see get_draws
+        self.draws: pd.DataFrame | None = None
+
+    def get_draws(self) -> pd.DataFrame | None:
+        """The record of a Monte Carlo procedure: one row per fit, indexed by
+        (sample, draw). The columns are grouped:
+        - "drawn": the tracer values and fixed regressors drawn for that fit
+        - "mc": the factors of the model's mc() calls (see the model function's
+          .fast.mc_descriptions for where each comes from)
+        - "fitted": the fitted parameters (NaN where the fit failed)
+        - "fit": chi2 (the sum of the squared residuals), and MINPACK's info (why
+          the fit stopped, see pagos.batch_fit.INFO) and number of model evaluations
+        None if no Monte Carlo procedure was performed.
+        """
+        return self.draws
 
     def set_results(self, result, j: int, k: int):
         self.mc_frames[k].iloc[j] = result
@@ -104,16 +115,6 @@ class FitDataFrameResult:
             return _return(param)
         else:
             return {p: _return(p) for p in param}
-
-    def get_logs(self) -> list[dict] | None:
-        if self.logslist:
-            if len(self.logslist) == 1:
-                return self.logslist[0]
-            else:
-                return self.logslist
-        else:
-            print("INFO: No logging was performed for this fit")
-            return
 
     def plot_results(self):
         if self.came_from_mc_procedure:
@@ -258,7 +259,6 @@ class TracerModel:
             tracers: list,
             obs_tr: np.ndarray,
             obs_tr_errs: np.ndarray,
-            logs: dict | None = None,
             mc_factors: dict | None = None,
         ):
             """This is the objective function that will be minimised by
@@ -269,7 +269,6 @@ class TracerModel:
                 tracers (list): the tracers that will be used (e.g. `['He', 'Ne', 'Ar']`)
                 obs_tr (np.ndarray): observed tracer values, in the order of the `tracers` list, stripped of units
                 obs_tr_errs (np.ndarray): observed tracer errors, in the order of the `tracers` list, stripped of units
-                logging (bool): whether or not to log results of the calculation
                 mc_factors (dict | None): factors for the model's mc() calls, e.g.
                     {"_mc_0": 1.03}, the same for every tracer. None: no MC.
             """
@@ -288,13 +287,6 @@ class TracerModel:
                 norm_resid = (mod_tr - obs_tr) / obs_tr_errs
             else:
                 norm_resid = mod_tr - obs_tr
-
-            if logs:
-                for i, t in enumerate(tracers):
-                    logs[t].append(obs_tr[i])
-                for r in regr_dict:
-                    logs[r].append(regr_dict[r])
-                logs["chi2"].append(np.sum(norm_resid**2))
 
             # returns an array of residuals. minimize() will automatically square and sum the elements of the array for the LM algorithm
             return norm_resid
@@ -366,14 +358,13 @@ class TracerModel:
         tracers: list,
         obs_tr: np.ndarray,
         obs_tr_errs: np.ndarray | None,
-        logs: dict | None = None,
         mc_factors: dict | None = None,
     ):
         # fit objective function to provided data
         fit_result = minimize(
             self.objfunc,
             regr_params_object,
-            args=(tracers, obs_tr, obs_tr_errs, logs, mc_factors),
+            args=(tracers, obs_tr, obs_tr_errs, mc_factors),
         )
         return fit_result
 
@@ -385,7 +376,6 @@ class TracerModel:
         obs_tr: np.ndarray,
         obs_tr_errs: np.ndarray | None,
         regr_to_fit_bounds: dict | None = None,
-        logs: dict | None = None,
         comes_from_fit_df: bool = False,
         mc_factors: dict | None = None,
     ):
@@ -430,7 +420,6 @@ class TracerModel:
             tracers,
             obs_tr,
             obs_tr_errs,
-            logs,
             mc_factors,
         )
 
@@ -444,7 +433,6 @@ class TracerModel:
         regr_to_fit_bounds: dict | None = None,
         do_warnings: bool = True,
         tqdm_bar: bool = True,
-        logging: bool = False,
         nmc: int = 0,
     ) -> FitDataFrameResult:
 
@@ -472,26 +460,6 @@ class TracerModel:
             k: convert_and_get_magnitude(v, self.default_units_in[k])
             for k, v in regressors_to_fit.items()
         }
-
-        # set up logging object if desired
-        if logging:
-            log_template_for_one_sample = (
-                {t: [] for t in tracers}
-                | {fr: [] for fr in fixed_regressors}
-                | {rtf: [] for rtf in regressors_to_fit}
-                | {"chi2": []}
-            )
-
-            log_template_for_one_mc_frame = [
-                deepcopy(log_template_for_one_sample) for _ in range(n_samples)
-            ]
-
-            if nmc:
-                logslist = [deepcopy(log_template_for_one_mc_frame) for _ in range(nmc)]
-            else:
-                logslist = [deepcopy(log_template_for_one_mc_frame)]
-        else:
-            logslist = None
 
         # prepare mc variations around the values for the tracers and fixed regressors, if Monte Carlo should be performed
         if nmc:
@@ -524,90 +492,17 @@ class TracerModel:
                 for name, error in self.model_function.fast.mc_sites.items()
             }
 
-            out_dfs = FitDataFrameResult(
-                data.index, regressors_to_fit, nmc, logslist=logslist
+            # all draws of all samples in one batched fit
+            return self._fit_dataframe_mc_batched(
+                FitDataFrameResult(data.index, regressors_to_fit, nmc),
+                tracers,
+                regressors_to_fit,
+                regr_to_fit_bounds,
+                tracer_obs_cubematrix,
+                tracer_obs_matrix,
+                fixed_regressor_cubedict,
+                mc_factor_draws,
             )
-
-            # all draws of all samples in one batched fit; the batched fit does not
-            # log (yet), so with logging, fit one problem at a time with lmfit below
-            if not logging:
-                return self._fit_dataframe_mc_batched(
-                    out_dfs,
-                    tracers,
-                    regressors_to_fit,
-                    regr_to_fit_bounds,
-                    tracer_obs_cubematrix,
-                    tracer_obs_matrix,
-                    fixed_regressor_cubedict,
-                    mc_factor_draws,
-                )
-
-            # loading bar, increments on every mc variation of the input parameters
-            if tqdm_bar:
-                _range_nmc = tqdm(range(nmc))
-            else:
-                _range_nmc = range(nmc)
-
-            # exception counters
-            value_error_exceptions: int = 0
-            overflow_error_exceptions: int = 0
-
-            # perform fits for every row in every "slice" of the data cubes
-            for k in _range_nmc:
-                for j in tqdm(range(n_samples), leave=False, disable=not tqdm_bar):
-                    if logging:
-                        logs_kj = logslist[k][j]
-                    else:
-                        logs_kj = None
-
-                    try:
-                        fitresult_jk = self.fit(
-                            fixed_regressors={
-                                r: fixed_regressor_cubedict[r][k, j]
-                                for r in fixed_regressors
-                            },
-                            regressors_to_fit=regressors_to_fit,
-                            tracers=tracers,
-                            obs_tr=tracer_obs_cubematrix[k, :, j],
-                            # Residuals are normalised by the measured values, NOT by
-                            # the measurement errors (unlike in a fit without MC). The
-                            # errors already set the spread of the draws, which then
-                            # sets the spread of the fitted parameters; weighting by the
-                            # errors as well would count their effect twice.
-                            obs_tr_errs=tracer_obs_matrix[:, j],
-                            regr_to_fit_bounds=regr_to_fit_bounds,
-                            logs=logs_kj,
-                            comes_from_fit_df=True,
-                            mc_factors={
-                                name: draws[k] for name, draws in mc_factor_draws.items()
-                            },
-                        )
-                        params_out_jk = np.array(
-                            [fitresult_jk.params[r].value for r in regressors_to_fit]
-                        )
-
-                        out_dfs.set_results(params_out_jk, j, k)
-                    except ValueError:
-                        out_dfs.set_results(
-                            np.full(len(regressors_to_fit), np.nan), j, k
-                        )
-                        value_error_exceptions += 1
-                    except OverflowError:
-                        out_dfs.set_results(
-                            np.full(len(regressors_to_fit), np.nan), j, k
-                        )
-                        overflow_error_exceptions += 1
-
-            success_rate = (
-                100
-                - (value_error_exceptions + overflow_error_exceptions)
-                / (n_samples * nmc)
-                * 100
-            )
-            print(
-                f"Completed fitting DataFrame with {value_error_exceptions} ValueErrors and {overflow_error_exceptions} OverflowErrors ({success_rate:.1f}% success rate)"
-            )
-            return out_dfs
 
         # otherwise just fit the data once, if no MC procedure is requested
         else:
@@ -615,7 +510,6 @@ class TracerModel:
                 index=data.index,
                 regressors_to_fit=regressors_to_fit,
                 n_mc_draws=0,
-                logslist=logslist,
             )
 
             # loading bar, increments on each sample
@@ -626,11 +520,6 @@ class TracerModel:
 
             # perform fit for every row in the dataframe
             for j in _range_nsamples:
-                if logging:
-                    logs_j = logslist[0][j]
-                else:
-                    logs_j = None
-
                 if tracer_errs_matrix is None:
                     _obs_tr_errs = None
                 else:
@@ -644,7 +533,6 @@ class TracerModel:
                     obs_tr=tracer_obs_matrix[:, j],
                     obs_tr_errs=_obs_tr_errs,
                     regr_to_fit_bounds=regr_to_fit_bounds,
-                    logs=logs_j,
                     comes_from_fit_df=True,
                 )
                 params_out_j = np.array(
@@ -680,8 +568,10 @@ class TracerModel:
 
         # inputs of every problem, flattened to problem order
         obs = tracer_obs_cubematrix.transpose(0, 2, 1).reshape(N, n_tracers)
-        # residuals normalised by the measured values, not by the errors: see
-        # the comment at obs_tr_errs in fit_dataframe
+        # Residuals are normalised by the measured values, NOT by the measurement
+        # errors (unlike in a fit without MC). The errors already set the spread of
+        # the draws, which then sets the spread of the fitted parameters; weighting
+        # by the errors as well would count their effect twice.
         measured = np.tile(tracer_obs_matrix.T, (nmc, 1))
         fixed = {r: values.reshape(N) for r, values in fixed_regressor_cubedict.items()}
         factors = {name: np.repeat(draws, n_samples) for name, draws in mc_factor_draws.items()}
@@ -710,6 +600,26 @@ class TracerModel:
         params = np.where(failed[:, None], np.nan, result.p)
         for k in range(nmc):
             out_dfs.mc_frames[k].iloc[:, :] = params[k * n_samples : (k + 1) * n_samples]
+
+        # the record of every fit: what went in, and what came out
+        sample_index = out_dfs.mc_frames[0].index
+        groups = {
+            "drawn": {t: obs[:, i] for i, t in enumerate(tracers)} | fixed,
+            "mc": factors,
+            "fitted": {r: params[:, i] for i, r in enumerate(names)},
+            "fit": {
+                "chi2": np.sum(result.residuals**2, axis=1),
+                "info": result.info,
+                "nfev": result.nfev,
+            },
+        }
+        out_dfs.draws = pd.DataFrame(
+            {(group, column): values for group, columns in groups.items() for column, values in columns.items()},
+            index=pd.MultiIndex.from_arrays(
+                [np.tile(sample_index, nmc), np.repeat(np.arange(nmc), n_samples)],
+                names=["sample", "draw"],
+            ),
+        ).sort_index()
 
         n_maxfev = int(np.sum(result.info == 5))
         print(
