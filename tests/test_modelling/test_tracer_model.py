@@ -5,7 +5,8 @@ import pandas as pd
 from pint.testing import assert_allclose
 from pytest import approx, raises
 
-from pagos.core import unit_aware
+import pagos.modelling
+from pagos.core import mc, unit_aware
 from pagos.gas import abn, calc_Ceq
 from pagos.modelling import TracerModel
 from pagos.units import pQ, ureg
@@ -188,3 +189,39 @@ def test_units_column_for_a_model_without_units_raises():
         TracerModel(ua, None, None).prepare_dataframe_for_fitting(
             data, TRACERS, ["T", "A"], do_warnings=False
         )
+
+
+# Monte Carlo with mc() inside the model
+
+
+@unit_aware({"gas": None} | UNITS_IN, "mol_g/kg")
+def ua_with_mc(gas, T, S, p, A):
+    return calc_Ceq(gas, T, S, p) + A * mc(0.05)(abn(gas))
+
+
+def test_fit_dataframe_with_mc_in_the_model(monkeypatch):
+    # a fixed random generator, so that the test cannot fail by chance
+    monkeypatch.setattr(pagos.modelling, "rng", np.random.default_rng(0))
+
+    # exact data and no error columns: only the factor of mc() varies between draws
+    T_true, A_true = np.array([8.0, 20.0]), np.array([2e-4, 7e-4])
+    data = pd.DataFrame({"S": [10.0, 30.0], "p": [0.98, 1.01]})
+    for tracer in TRACERS:
+        data[tracer] = [
+            ua_with_mc.fast(tracer, *args)
+            for args in zip(T_true, data["S"], data["p"], A_true)
+        ]
+
+    result = TracerModel(ua_with_mc).fit_dataframe(
+        data, TRACERS, {"T": 15, "A": 5e-4}, do_warnings=False, tqdm_bar=False, nmc=50
+    )
+    T, A = result.get_results("T"), result.get_results("A")  # samples x draws
+
+    # In each draw, A * factor = A_true, and T is unaffected
+    assert T == approx(np.tile(T_true[:, None], 50))
+    factors = A_true[:, None] / A
+    # one factor per draw, the same for both samples
+    assert factors[0] == approx(factors[1])
+    # the factors come from N(1, 0.05)
+    assert factors[0].mean() == approx(1, abs=0.03)
+    assert factors[0].std() == approx(0.05, abs=0.015)

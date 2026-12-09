@@ -258,6 +258,7 @@ class TracerModel:
             obs_tr: np.ndarray,
             obs_tr_errs: np.ndarray,
             logs: dict | None = None,
+            mc_factors: dict | None = None,
         ):
             """This is the objective function that will be minimised by
             lmfit.minimize. It is the residual of observed and modelled data.
@@ -268,6 +269,8 @@ class TracerModel:
                 obs_tr (np.ndarray): observed tracer values, in the order of the `tracers` list, stripped of units
                 obs_tr_errs (np.ndarray): observed tracer errors, in the order of the `tracers` list, stripped of units
                 logging (bool): whether or not to log results of the calculation
+                mc_factors (dict | None): factors for the model's mc() calls, e.g.
+                    {"_mc_0": 1.03}, the same for every tracer. None: no MC.
             """
 
             # unpack parameters
@@ -275,7 +278,10 @@ class TracerModel:
 
             # the fast version takes and returns bare magnitudes, in the default units
             mod_tr = np.array(
-                [self.model_function.fast(tr, **regr_dict) for tr in tracers]
+                [
+                    self.model_function.fast(tr, **regr_dict, **(mc_factors or {}))
+                    for tr in tracers
+                ]
             )
             if obs_tr_errs is not None:
                 norm_resid = (mod_tr - obs_tr) / obs_tr_errs
@@ -360,12 +366,13 @@ class TracerModel:
         obs_tr: np.ndarray,
         obs_tr_errs: np.ndarray | None,
         logs: dict | None = None,
+        mc_factors: dict | None = None,
     ):
         # fit objective function to provided data
         fit_result = minimize(
             self.objfunc,
             regr_params_object,
-            args=(tracers, obs_tr, obs_tr_errs, logs),
+            args=(tracers, obs_tr, obs_tr_errs, logs, mc_factors),
         )
         return fit_result
 
@@ -379,7 +386,10 @@ class TracerModel:
         regr_to_fit_bounds: dict | None = None,
         logs: dict | None = None,
         comes_from_fit_df: bool = False,
+        mc_factors: dict | None = None,
     ):
+        # mc_factors: factors for the model's mc() calls (see objfunc), fixed for the
+        # whole fit so that the optimizer always sees the same function. None: no MC.
         if not comes_from_fit_df:
             # Perform pre-conversion of inputs' units to self.default_units_in and always
             # take the value. This is because self.objfunc will expect non-unit-laden inputs
@@ -420,6 +430,7 @@ class TracerModel:
             obs_tr,
             obs_tr_errs,
             logs,
+            mc_factors,
         )
 
         return fitted
@@ -504,6 +515,13 @@ class TracerModel:
                 )
                 for r in fixed_regressors
             }
+            # factors for the model's mc() calls, from N(1, relative error): one per call
+            # and draw, the same for every sample and tracer (e.g. one literature value
+            # is one systematic error). Drawn here, outside the fits.
+            mc_factor_draws = {
+                name: rng.normal(loc=1, scale=error, size=nmc)
+                for name, error in self.model_function.fast.mc_sites.items()
+            }
 
             out_dfs = FitDataFrameResult(
                 data.index, regressors_to_fit, nmc, logslist=logslist
@@ -545,6 +563,9 @@ class TracerModel:
                             regr_to_fit_bounds=regr_to_fit_bounds,
                             logs=logs_kj,
                             comes_from_fit_df=True,
+                            mc_factors={
+                                name: draws[k] for name, draws in mc_factor_draws.items()
+                            },
                         )
                         params_out_jk = np.array(
                             [fitresult_jk.params[r].value for r in regressors_to_fit]
