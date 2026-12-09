@@ -7,7 +7,7 @@ from pint import DimensionalityError
 from pytest import approx, raises
 
 import pagos.core as core
-from pagos.core import unit_aware, unit_lookup
+from pagos.core import fixmc, mc, unit_aware, unit_lookup
 from pagos.core import unit_aware as aliased_unit_aware
 from pagos.units import PAGOSQuantity, pQ
 from pagos.visast_util import visualise
@@ -500,6 +500,64 @@ def test_decorating_a_function_twice_keeps_the_units_of_each_decoration():
     assert in_mmol.fast("Ar", 1) == approx(0.039948, rel=1e-4)
 
 
+# Monte Carlo: mc(r)(x) becomes x * _mc_i, with the factor _mc_i passed to the fast
+# version only (1 by default)
+
+# a relative error given as a global constant
+MC_ERROR = 0.02
+
+
+def test_mc_multiplies_by_the_factor_passed_to_fast():
+    @unit_aware({"a": "km"}, "m")
+    def myfunc_mc(a):
+        return mc(0.05)(a)
+
+    assert myfunc_mc.fast.mc_sites == {"_mc_0": 0.05}
+    # without a factor there is no MC; the km -> m conversion is unaffected
+    assert myfunc_mc.fast(1) == approx(1000)
+    assert myfunc_mc.fast(1, _mc_0=1.1) == approx(1100)
+    assert myfunc_mc.fast(1, _mc_0=np.array([0.9, 1.1])) == approx([900, 1100])
+
+
+def test_normal_mode_has_no_mc():
+    @unit_aware({"a": "m"}, "m")
+    def myfunc_mc_normal(a):
+        return mc(0.05)(a)
+
+    assert myfunc_mc_normal(2) == pQ(2, "m")
+    with raises(TypeError):
+        myfunc_mc_normal(2, _mc_0=1.1)
+
+
+def test_mc_sites_are_named_in_source_order():
+    @unit_aware({"a": "m", "b": "m"}, "m")
+    def myfunc_mc_sites(a, b):
+        c = fixmc(0.01)(a)
+        return c + mc(MC_ERROR)(b)
+
+    assert myfunc_mc_sites.fast.mc_sites == {"_mc_0": 0.01, "_mc_1": 0.02}
+    # 1 * 2 + 2 * 3
+    assert myfunc_mc_sites.fast(1, 2, _mc_0=2, _mc_1=3) == approx(8)
+
+
+def test_mc_in_gas_dependent_function():
+    @unit_aware({"gas": None, "n": "mol_g"}, "g_g")
+    def amount_to_mass_mc(gas, n):
+        return mc(0.05)(n)
+
+    # every gas version takes the same factor
+    assert amount_to_mass_mc.fast("He", 1, _mc_0=2) == approx(2 * 4.002602, rel=1e-4)
+    assert amount_to_mass_mc.fast(gas="Ar", n=1, _mc_0=2) == approx(2 * 39.948, rel=1e-4)
+
+
+def test_mc_with_relative_error_not_known_at_decoration_raises():
+    with raises(ValueError, match="relative error"):
+
+        @unit_aware({"a": "m", "error": None}, "m")
+        def myfunc_mc_argument_error(a, error):
+            return mc(error)(a)
+
+
 # Normal mode: quantities out, quantities (or bare numbers in default units) in
 
 
@@ -583,6 +641,11 @@ if __name__ == "__main__":
     test_AST_with_quantity_written_inside_function()
     test_gas_dependent_function_is_specialised_per_gas()
     test_decorating_a_function_twice_keeps_the_units_of_each_decoration()
+    test_mc_multiplies_by_the_factor_passed_to_fast()
+    test_normal_mode_has_no_mc()
+    test_mc_sites_are_named_in_source_order()
+    test_mc_in_gas_dependent_function()
+    test_mc_with_relative_error_not_known_at_decoration_raises()
     test_normal_mode_returns_quantity()
     test_normal_mode_converts_quantity_arguments()
     test_normal_mode_lookup_returns_quantities()
