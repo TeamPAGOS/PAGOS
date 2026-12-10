@@ -38,6 +38,17 @@ def format_mean_std(mean: float, std: float) -> str:
     return f"({text})e{exponent}" if exponent else text
 
 
+def median_and_range(values) -> str:
+    """One value per sample as its median (min to max), e.g. 0.06 (-0.28 to 0.10);
+    a single value as it is. NaN values are ignored; "-" if there are only NaNs."""
+    values = np.asarray(values, dtype=float)
+    if np.all(np.isnan(values)):
+        return "-"
+    if len(values) == 1:
+        return f"{values[0]:.2f}"
+    return f"{np.nanmedian(values):.2f} ({np.nanmin(values):.2f} to {np.nanmax(values):.2f})"
+
+
 def mc_fit_summary(draws: pd.DataFrame, model_name: str, units: dict, descriptions: dict, shared: dict) -> str:
     """The summary of a Monte Carlo fit, from its record of draws (see
     FitDataFrameResult.get_draws). Correlations are calculated within each sample
@@ -65,14 +76,6 @@ def mc_fit_summary(draws: pd.DataFrame, model_name: str, units: dict, descriptio
     varies = by_sample[list(labels)].std().gt(0).any()
     sources = [s for s in labels if varies[s]]
 
-    def over_samples(values) -> str:
-        values = np.asarray(values, dtype=float)
-        if np.all(np.isnan(values)):
-            return "-"
-        if n_samples == 1:
-            return f"{values[0]:.2f}"
-        return f"{np.nanmedian(values):.2f} ({np.nanmin(values):.2f} to {np.nanmax(values):.2f})"
-
     how = ", median over samples (min to max)" if n_samples > 1 else ""
     lines = [
         f"Monte Carlo fit summary: {model_name}, fitted {', '.join(names)}",
@@ -97,14 +100,14 @@ def mc_fit_summary(draws: pd.DataFrame, model_name: str, units: dict, descriptio
         rho = {s: g["fitted"].corr(method="spearman") for s, g in by_sample}
         for i, a in enumerate(names):
             for b in names[i + 1 :]:
-                lines.append(f"  {a} - {b}: {over_samples([r.loc[a, b] for r in rho.values()])}")
+                lines.append(f"  {a} - {b}: {median_and_range([r.loc[a, b] for r in rho.values()])}")
 
     lines += ["", f"Pearson r² between each source of uncertainty and each fitted parameter{how}:"]
     r2 = {
         (s, p): [g[s].corr(g["fitted", p]) ** 2 for _, g in by_sample] for s in sources for p in names
     }
     label_width = max(len(labels[s]) for s in sources)
-    cells = {key: over_samples(values) for key, values in r2.items()}
+    cells = {key: median_and_range(values) for key, values in r2.items()}
     cell_width = max(len(c) for c in [*cells.values(), *names]) + 4
     lines.append("  " + " " * label_width + "".join(f"{p:>{cell_width}}" for p in names))
     for s in sources:
@@ -113,6 +116,67 @@ def mc_fit_summary(draws: pd.DataFrame, model_name: str, units: dict, descriptio
     if shared:
         lines += ["", "Structural (WARNING: could cause unwanted correlations in your results!):"]
         lines += [f"  {descriptions[name]}: {why}" for name, why in shared.items()]
+    return "\n".join(lines)
+
+
+def fit_summary(results: dict, model_name: str, units: dict, weighted: bool) -> str:
+    """The summary of one fit or of a DataFrame of fits, without Monte Carlo.
+
+    Args:
+        results (dict): {sample: lmfit result}; one fit is given as {None: result}
+        model_name (str): name of the model function
+        units (dict): units of each fitted parameter
+        weighted (bool): whether the residuals were weighted by measurement errors
+            (only then is the reduced chi2 meaningful)
+    """
+    first = next(iter(results.values()))
+    names = [n for n, p in first.params.items() if p.vary]
+    one_fit = list(results) == [None]
+
+    def reduced_chi2_text(r) -> str:
+        # chi2 / degrees of freedom; not defined without degrees of freedom
+        return f"{r.chisqr / r.nfree:.2f}" if r.nfree > 0 else "-"
+
+    def value_text(r, n) -> str:
+        param = r.params[n]
+        if param.stderr is None:
+            return f"{param.value:.4g} (no standard error)"
+        return format_mean_std(param.value, param.stderr)
+
+    def correlation(r, a, b) -> float:
+        # correl is None when lmfit could not estimate the covariance
+        return (r.params[a].correl or {}).get(b, np.nan)
+
+    lines = [f"Fit summary: {model_name}, fitted {', '.join(names)}"]
+    if one_fit:
+        lines.append(f"{first.message} ({first.nfev} model evaluations)")
+        if weighted:
+            lines.append(f"red. χ² = {reduced_chi2_text(first)} ({first.nfree} degrees of freedom)")
+        lines += ["", "Results (value ± standard error):"]
+        width = max(len(f"{n} / {units[n]:~P}") for n in names)
+        lines += [f"  {f'{n} / {units[n]:~P}':<{width}}  {value_text(first, n)}" for n in names]
+    else:
+        failed = sum(not r.success for r in results.values())
+        lines.append(f"{len(results)} samples: {len(results) - failed} fits succeeded, {failed} failed")
+        table = {f"{n} / {units[n]:~P}": [value_text(r, n) for r in results.values()] for n in names}
+        if weighted:
+            table[f"red. χ² ({first.nfree} dof)"] = [reduced_chi2_text(r) for r in results.values()]
+        table = pd.DataFrame(table, index=pd.Index(list(results), name="sample"))
+        lines += ["", "Results per sample (value ± standard error):", table.head(10).to_string()]
+        if len(table) > 10:
+            lines.append(f"... and {len(table) - 10} more samples (see get_results())")
+
+    if not weighted:
+        lines += ["", "No measurement errors were given: the standard errors are estimated from the residuals, and the reduced χ² is not shown."]
+
+    if len(names) > 1:
+        how = "" if one_fit else ", median over samples (min to max)"
+        lines += ["", f"Correlation between fitted parameters (from the covariance matrix){how}:"]
+        for i, a in enumerate(names):
+            for b in names[i + 1 :]:
+                values = [correlation(r, a, b) for r in results.values()]
+                lines.append(f"  {a} - {b}: {median_and_range(values)}")
+
     return "\n".join(lines)
 
 
@@ -478,9 +542,12 @@ class TracerModel:
         regr_to_fit_bounds: dict | None = None,
         comes_from_fit_df: bool = False,
         mc_factors: dict | None = None,
+        print_summary: bool = True,
     ):
         # mc_factors: factors for the model's mc() calls (see objfunc), fixed for the
         # whole fit so that the optimizer always sees the same function. None: no MC.
+        # print_summary: print the fit summary (kept as .summary on the result either
+        # way; not made for fits from fit_dataframe, which makes one for all of them)
         if not comes_from_fit_df:
             # Perform pre-conversion of inputs' units to self.default_units_in and always
             # take the value. This is because self.objfunc will expect non-unit-laden inputs
@@ -523,6 +590,15 @@ class TracerModel:
             mc_factors,
         )
 
+        if not comes_from_fit_df:
+            fitted.summary = fit_summary(
+                {None: fitted},
+                self.model_function.__name__,
+                {r: self.default_units_in[r] for r in regressors_to_fit},
+                weighted=obs_tr_errs is not None,
+            )
+            if print_summary:
+                print(fitted.summary)
         return fitted
 
     def fit_dataframe(
@@ -619,6 +695,7 @@ class TracerModel:
                 _range_nsamples = range(n_samples)
 
             # perform fit for every row in the dataframe
+            fit_results = {}
             for j in _range_nsamples:
                 if tracer_errs_matrix is None:
                     _obs_tr_errs = None
@@ -643,7 +720,15 @@ class TracerModel:
                 ).flatten()
 
                 out_df.set_results(params_out_j, j, 0)
+                fit_results[data.index[j]] = fitresult_j
 
+            out_df.summary = fit_summary(
+                fit_results,
+                self.model_function.__name__,
+                {r: self.default_units_in[r] for r in regressors_to_fit},
+                weighted=tracer_errs_matrix is not None,
+            )
+            print(out_df.summary)
             return out_df
 
     def _fit_dataframe_mc_batched(
