@@ -5,6 +5,7 @@ from ast import parse
 
 import numpy as np
 from pint import DimensionalityError
+import pytest
 from pytest import approx, raises
 
 import pagos.core as core
@@ -291,6 +292,30 @@ def test_AST_with_zero_in_numpy_function():
     # max(0, 1 kg) = 1000 g, max(0, -1 kg) = 0 g
     assert myfunc26.fast(1) == approx(1000)
     assert myfunc26.fast(-1) == approx(0)
+
+
+@pytest.mark.parametrize(
+    "units_in, units_out",
+    [("degC", "K"), ("K", "degC"), ("degC", "mK"), ("degC", "degF"), ("K", "degF"), ("degF", "degC")],
+)
+def test_AST_converts_temperatures_with_their_offset(units_in, units_out):
+    @unit_aware({"T": units_in}, units_out)
+    def same_temperature(T):
+        return T
+
+    # as Pint converts it, e.g. 3 degC = 276.15 K = 276150 mK = 37.4 degF
+    expected = pQ(3, units_in).to(units_out).magnitude
+    assert same_temperature.fast(3) == approx(expected)
+
+
+def test_AST_converts_offset_units_in_compound_units_by_their_scale():
+    @unit_aware({"r": "degC/s"}, "degF/min")
+    def same_rate(r):
+        return r
+
+    # a rate of change is a difference per time, without an offset:
+    # 1 degC/s = 1.8 degF/s = 108 degF/min
+    assert same_rate.fast(1) == approx(108)
 
 
 def test_AST_with_zero_and_offset_units():

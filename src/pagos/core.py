@@ -804,35 +804,47 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         from_units_container: UnitsContainer = node_units._units
         to_units_container: UnitsContainer = to_units._units
 
-        if node_units == ureg.degC and to_units == ureg.K:
-            node.units = ureg.K
-            factor_node = ast.Constant(273.15)
-            factor_node.units = ureg.K
-            operator_node = ast.Add()
-            operator_node.units = UNASSIGNED
-        elif node_units == ureg.K and to_units == ureg.degC:
-            node.units = ureg.degC
-            factor_node = ast.Constant(273.15)
-            factor_node.units = ureg.degC
-            operator_node = ast.Sub()
-            operator_node.units = UNASSIGNED
-        else:
-            cfactor = ureg._get_conversion_factor(
-                from_units_container, to_units_container
-            )
+        cfactor = ureg._get_conversion_factor(from_units_container, to_units_container)
+        if isinstance(cfactor, pint.DimensionalityError):
+            raise cfactor
 
-            if isinstance(cfactor, pint.DimensionalityError):
-                raise cfactor
+        # Units with an offset (e.g. degC -> K, degC -> degF) are converted as
+        # x * cfactor + offset. Pint refuses offset units within compound units
+        # (degC/s): those are converted by the scale factor alone, as differences.
+        try:
+            offset = ureg.convert(0, node_units, to_units)
+        except pint.DimensionalityError:
+            offset = 0
+        if offset != 0:
+            scaled = node
+            if cfactor != 1:
+                scale_node = ast.Constant(cfactor)
+                scale_node.units = to_units / node_units
+                scaled = ast.BinOp(left=node, op=ast.Mult(), right=scale_node)
+                scaled.op.units = UNASSIGNED
+                scaled.units = to_units
+                scaled.parent = node.parent
+                scale_node.parent = scaled
+                node.parent = scaled
+            offset_node = ast.Constant(offset)
+            offset_node.units = to_units
+            conversion_node = ast.BinOp(left=scaled, op=ast.Add(), right=offset_node)
+            conversion_node.op.units = UNASSIGNED
+            conversion_node.units = to_units
+            conversion_node.parent = scaled.parent
+            scaled.parent = conversion_node
+            offset_node.parent = conversion_node
+            return conversion_node
 
-            if cfactor == 1:
-                node.units = node_units
-                return node
+        if cfactor == 1:
+            node.units = node_units
+            return node
 
-            factor_node = ast.Constant(cfactor)
-            factor_node.units = to_units / node_units
+        factor_node = ast.Constant(cfactor)
+        factor_node.units = to_units / node_units
 
-            operator_node = ast.Mult()
-            operator_node.units = UNASSIGNED
+        operator_node = ast.Mult()
+        operator_node.units = UNASSIGNED
 
         conversion_node = ast.BinOp(left=node, op=operator_node, right=factor_node)
 
