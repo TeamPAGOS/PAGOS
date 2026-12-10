@@ -2,7 +2,6 @@ from pint.testing import assert_allclose, assert_equal
 
 from pagos.gas import calc_Cstar
 from pagos.units import pQ
-from pagos.visast_util import visualise
 
 
 def test_calc_Cstar_with_float_args():

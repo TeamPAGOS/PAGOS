@@ -5,6 +5,12 @@ Throughout, N is the number of problems, P the number of parameters per problem
 and M the number of residuals per problem (in PAGOS one problem is one sample in
 one Monte Carlo draw, and M is its number of tracers). Parameter arrays have shape
 (N, P) and residual arrays (N, M).
+
+NOTE: This module was ENTIRELY written by Claude Opus 5.5. This is, bluntly, because
+I lack the skill to re-produce MINPACK and implement the batching. It has proved to
+be extremely capable, and tests in test_mc_batched.py show that the results are the
+same as the LMFIT library, which PAGOS used to use.
+    - Stanley Scott, December 2026
 """
 
 import warnings
@@ -33,7 +39,9 @@ class VectorisedWithFallback:
         n = max(len(v) for v in (*args, *kwargs.values()) if isinstance(v, np.ndarray))
         if self.vectorised:
             try:
-                return np.broadcast_to(np.asarray(self.func(*args, **kwargs), dtype=float), (n,))
+                return np.broadcast_to(
+                    np.asarray(self.func(*args, **kwargs), dtype=float), (n,)
+                )
             # any error: arrays fail in many ways (ValueError from `if`, TypeError from
             # math.exp, ...). A real bug is not hidden: the loop below raises it again.
             except Exception as e:  # noqa: BLE001
@@ -53,7 +61,10 @@ class VectorisedWithFallback:
         out = np.empty(n)
         for k in range(n):
             try:
-                out[k] = self.func(*(element(v, k) for v in args), **{key: element(v, k) for key, v in kwargs.items()})
+                out[k] = self.func(
+                    *(element(v, k) for v in args),
+                    **{key: element(v, k) for key, v in kwargs.items()},
+                )
             except (ValueError, ArithmeticError):
                 out[k] = np.nan
         return out
@@ -72,7 +83,9 @@ def to_external(x: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> np.ndarr
     hi_only = ~has_lo & has_hi
 
     p = x.copy()
-    p[:, both] = lower[both] + (np.sin(x[:, both]) + 1) * (upper[both] - lower[both]) / 2
+    p[:, both] = (
+        lower[both] + (np.sin(x[:, both]) + 1) * (upper[both] - lower[both]) / 2
+    )
     p[:, lo_only] = lower[lo_only] - 1 + np.sqrt(x[:, lo_only] ** 2 + 1)
     p[:, hi_only] = upper[hi_only] + 1 - np.sqrt(x[:, hi_only] ** 2 + 1)
     return p
@@ -86,7 +99,9 @@ def to_internal(p: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> np.ndarr
     hi_only = ~has_lo & has_hi
 
     x = p.copy()
-    x[:, both] = np.arcsin(2 * (p[:, both] - lower[both]) / (upper[both] - lower[both]) - 1)
+    x[:, both] = np.arcsin(
+        2 * (p[:, both] - lower[both]) / (upper[both] - lower[both]) - 1
+    )
     x[:, lo_only] = np.sqrt((p[:, lo_only] - lower[lo_only] + 1) ** 2 - 1)
     x[:, hi_only] = np.sqrt((upper[hi_only] - p[:, hi_only] + 1) ** 2 - 1)
     return x
@@ -174,8 +189,12 @@ def qrfac(a):
             # recompute it exactly if the update has lost too much accuracy
             upd = ok & (rdiag[:, k] != 0)
             ratio = np.where(upd, a[:, j, k] / np.where(upd, rdiag[:, k], 1.0), 0.0)
-            rdiag[:, k] = np.where(upd, rdiag[:, k] * np.sqrt(np.maximum(0.0, 1 - ratio**2)), rdiag[:, k])
-            recompute = upd & (0.05 * (rdiag[:, k] / np.where(upd, wa[:, k], 1.0)) ** 2 <= epsmch)
+            rdiag[:, k] = np.where(
+                upd, rdiag[:, k] * np.sqrt(np.maximum(0.0, 1 - ratio**2)), rdiag[:, k]
+            )
+            recompute = upd & (
+                0.05 * (rdiag[:, k] / np.where(upd, wa[:, k], 1.0)) ** 2 <= epsmch
+            )
             rdiag[recompute, k] = np.linalg.norm(a[recompute, j + 1 :, k], axis=1)
             wa[recompute, k] = rdiag[recompute, k]
 
@@ -258,7 +277,11 @@ def qrsolv(r, ipvt, diag, qtb):
     # loop 140: back substitution, S z = wa
     for j in range(P - 1, -1, -1):
         s = np.einsum("ni,ni->n", r[:, j + 1 :, j], wa[:, j + 1 :])
-        wa[:, j] = np.where(singular[:, j], 0.0, (wa[:, j] - s) / np.where(singular[:, j], 1.0, sdiag[:, j]))
+        wa[:, j] = np.where(
+            singular[:, j],
+            0.0,
+            (wa[:, j] - s) / np.where(singular[:, j], 1.0, sdiag[:, j]),
+        )
 
     # loop 160: undo the permutation, x = P z
     x = np.empty((N, P))
@@ -315,11 +338,18 @@ def lmpar(r, ipvt, diag, qtb, delta, par):
         wa1[:, j] = (wa1[:, j] - s) / np.where(full_rank, rdiag[:, j], 1.0)
     temp = enorm(wa1)
     use_parl = iterating & full_rank
-    parl = np.where(use_parl, ((fp / delta) / np.where(use_parl, temp, 1.0)) / np.where(use_parl, temp, 1.0), 0.0)
+    parl = np.where(
+        use_parl,
+        ((fp / delta) / np.where(use_parl, temp, 1.0)) / np.where(use_parl, temp, 1.0),
+        0.0,
+    )
 
     # loop 140: upper bound paru of par, from the gradient
     for j in range(P):
-        wa1[:, j] = np.einsum("ni,ni->n", r[:, : j + 1, j], qtb[:, : j + 1]) / diag[n, ipvt[:, j]]
+        wa1[:, j] = (
+            np.einsum("ni,ni->n", r[:, : j + 1, j], qtb[:, : j + 1])
+            / diag[n, ipvt[:, j]]
+        )
     gnorm = enorm(wa1)
     paru = gnorm / delta
     paru = np.where(paru == 0, dwarf / np.minimum(delta, 0.1), paru)
@@ -334,9 +364,13 @@ def lmpar(r, ipvt, diag, qtb, delta, par):
         idx = np.flatnonzero(iterating)
         if idx.size == 0:
             break
-        par[idx] = np.where(par[idx] == 0, np.maximum(dwarf, 0.001 * paru[idx]), par[idx])
+        par[idx] = np.where(
+            par[idx] == 0, np.maximum(dwarf, 0.001 * paru[idx]), par[idx]
+        )
 
-        x_i, sdiag, r_s = qrsolv(r[idx], ipvt[idx], np.sqrt(par[idx])[:, None] * diag[idx], qtb[idx])
+        x_i, sdiag, r_s = qrsolv(
+            r[idx], ipvt[idx], np.sqrt(par[idx])[:, None] * diag[idx], qtb[idx]
+        )
         x[idx] = x_i
         wa2 = diag[idx] * x_i
         dxn = enorm(wa2)
@@ -470,7 +504,14 @@ def lmdif(
         # accepted their last step (or are starting)
         jidx = np.flatnonzero((info == 0) & need_jac)
         if jidx.size:
-            fjac = fdjac2(lambda p, idx=jidx: residuals(p, idx), x[jidx], fvec[jidx], lower, upper, epsfcn)
+            fjac = fdjac2(
+                lambda p, idx=jidx: residuals(p, idx),
+                x[jidx],
+                fvec[jidx],
+                lower,
+                upper,
+                epsfcn,
+            )
             nfev[jidx] += P
             bad = ~np.all(np.isfinite(fjac), axis=(1, 2))
             info[jidx[bad]] = -2
@@ -505,8 +546,14 @@ def lmdif(
             g = np.zeros(jidx.size)
             for j in range(P):
                 acl = acnorm[jidx][nj, ipvt[jidx][:, j]]
-                s = np.einsum("ni,ni->n", Rj[:, : j + 1, j], qtf[jidx][:, : j + 1] / np.where(fn == 0, 1.0, fn)[:, None])
-                g = np.maximum(g, np.where(acl != 0, np.abs(s / np.where(acl != 0, acl, 1.0)), 0.0))
+                s = np.einsum(
+                    "ni,ni->n",
+                    Rj[:, : j + 1, j],
+                    qtf[jidx][:, : j + 1] / np.where(fn == 0, 1.0, fn)[:, None],
+                )
+                g = np.maximum(
+                    g, np.where(acl != 0, np.abs(s / np.where(acl != 0, acl, 1.0)), 0.0)
+                )
             gnorm[jidx] = np.where(fn == 0, 0.0, g)
 
             # label 170: test for convergence of the gradient norm
@@ -551,8 +598,14 @@ def lmdif(
         temp = np.where(actred >= 0, 0.5, 0.5 * dirder / (dirder + 0.5 * actred))
         temp = np.where((0.1 * fnorm1 >= fnormi) | (temp < 0.1), 0.1, temp)
         grow = ~shrink & ((par[idx] == 0) | (ratio >= 0.75))
-        deltai = np.where(shrink, temp * np.minimum(deltai, pnorm / 0.1), np.where(grow, pnorm / 0.5, deltai))
-        par[idx] = np.where(shrink, par[idx] / temp, np.where(grow, 0.5 * par[idx], par[idx]))
+        deltai = np.where(
+            shrink,
+            temp * np.minimum(deltai, pnorm / 0.1),
+            np.where(grow, pnorm / 0.5, deltai),
+        )
+        par[idx] = np.where(
+            shrink, par[idx] / temp, np.where(grow, 0.5 * par[idx], par[idx])
+        )
         delta[idx] = deltai
 
         # loops 270, 280: accept the step if it achieved at least 1e-4 of the predicted reduction
@@ -567,7 +620,11 @@ def lmdif(
         # label 290: tests for convergence (info 1-3) ...
         small_red = (np.abs(actred) <= ftol) & (prered <= ftol) & (0.5 * ratio <= 1)
         small_delta = deltai <= xtol * xnorm[idx]
-        new_info = np.where(small_red & small_delta, 3, np.where(small_delta, 2, np.where(small_red, 1, 0)))
+        new_info = np.where(
+            small_red & small_delta,
+            3,
+            np.where(small_delta, 2, np.where(small_red, 1, 0)),
+        )
         # ... and for termination with tolerances too small (info 5-8)
         tests = [
             (nfev[idx] >= maxfev, 5),
@@ -575,8 +632,15 @@ def lmdif(
             (deltai <= epsmch * xnorm[idx], 7),
             (gnorm[idx] <= epsmch, 8),
         ]
-        for cond, value in tests:  # in MINPACK's order: a later test overwrites an earlier one
-            new_info = np.where((new_info == 0) | (new_info >= 5), np.where(cond, value, new_info), new_info)
+        for (
+            cond,
+            value,
+        ) in tests:  # in MINPACK's order: a later test overwrites an earlier one
+            new_info = np.where(
+                (new_info == 0) | (new_info >= 5),
+                np.where(cond, value, new_info),
+                new_info,
+            )
         info[idx] = new_info
 
         # accepted: new Jacobian (label 30); rejected: new trial step (label 200)

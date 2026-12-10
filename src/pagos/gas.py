@@ -248,11 +248,8 @@ def calc_Ceq(gas, T: float, S: float, p: float, ab: float | str = "default") -> 
 
 
 if __name__ == "__main__":
-    from pagos.visast_util import graph
-
     # the He version of the function is only rewritten on the first call with "He"
     print(__calc_Cstar_J19("He", 1, 2))
 
     he_version = __calc_Cstar_J19.fast.specialised["He"]
-    graph(he_version.ast)
     print(ast.unparse(he_version.ast))

@@ -1,7 +1,6 @@
 from pagos.core import unit_aware
 from pagos.units import pQ
 import numpy as np
-from pagos.visast_util import visualise
 
 
 @unit_aware({"x": "dimensionless", "y": "cm"}, units_out="dimensionless")

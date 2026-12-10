@@ -7,8 +7,6 @@ from __future__ import annotations
 import ast
 import inspect
 
-from visast import visualise
-
 from pagos.constants import (
     DYCK_PESCHKE_95_COEFFS,
     GILL_82_COEFFS,

@@ -12,7 +12,6 @@ import pagos.core as core
 from pagos.core import fixmc, mc, unit_aware, unit_lookup
 from pagos.core import unit_aware as aliased_unit_aware
 from pagos.units import PAGOSQuantity, pQ
-from pagos.visast_util import visualise
 
 # global constants, used to test that they are inlined into rewritten functions
 HEIGHT = pQ(2, "m")

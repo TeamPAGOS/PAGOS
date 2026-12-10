@@ -14,17 +14,13 @@ import numpy as np
 import pint
 from pint.facets.numpy.numpy_func import HANDLED_FUNCTIONS, HANDLED_UFUNCS
 from pint.util import UnitsContainer
-from visast import visualise
 
-from pagos import visast_util
 from pagos.numpy_rules import (
     FUNCTION_OUTPUT_RULES,
     get_numpy_output_units,
     get_numpy_rule,
 )
 from pagos.units import pQ, ureg
-
-visualise.graph = visast_util.graph
 
 
 def is_unit_aware(obj) -> bool:
@@ -513,7 +509,7 @@ def rewrite_function(
         input_units (dict | None): default units of the parameters of `func`
         output_units: units that `func` returns
         mc_sites (MCSites): the Monte Carlo sources of `func`, from find_mc_sites
-        debug (bool): print the cycle count and graph the tree on changes
+        debug (bool): print the cycle count, and the code of the tree on changes
     """
     _ast = copy.deepcopy(source_ast)
 
@@ -807,7 +803,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         self.did_anything_change = True
 
         if display is not None:
-            self._graph_whole_tree(display)
+            self._print_whole_tree(display)
 
     def convert_node_units(self, node: ast.AST, to_units: pint.Unit) -> ast.AST:
         # this takes in a node and returns a node that has been converted to the target units
@@ -1636,8 +1632,8 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         return self.generic_visit(ret_node)
 
-    def _graph_whole_tree(self, node: ast.AST):
+    def _print_whole_tree(self, node: ast.AST):
         _considered_node = node
         while hasattr(_considered_node, "parent"):
             _considered_node = _considered_node.parent
-        visualise.graph(_considered_node)
+        print(ast.unparse(_considered_node))
