@@ -667,11 +667,21 @@ class TracerModel:
             # This is unnecessary if the data came from the method fit_dataframe, hence the
             # if statement
             fixed_regressors = {
-                k: convert_and_get_magnitude(v, self.default_units_in[k])
+                k: convert_and_get_magnitude(
+                    v,
+                    self.default_units_in[k],
+                    name=k,
+                    function_name=self.model_function.__name__,
+                )
                 for k, v in fixed_regressors.items()
             }
             regressors_to_fit = {
-                k: convert_and_get_magnitude(v, self.default_units_in[k])
+                k: convert_and_get_magnitude(
+                    v,
+                    self.default_units_in[k],
+                    name=k,
+                    function_name=self.model_function.__name__,
+                )
                 for k, v in regressors_to_fit.items()
             }
 
@@ -745,7 +755,12 @@ class TracerModel:
 
         # convert initial guesses for regressors to fit to default_units_in
         regressors_to_fit = {
-            k: convert_and_get_magnitude(v, self.default_units_in[k])
+            k: convert_and_get_magnitude(
+                v,
+                self.default_units_in[k],
+                name=k,
+                function_name=self.model_function.__name__,
+            )
             for k, v in regressors_to_fit.items()
         }
 

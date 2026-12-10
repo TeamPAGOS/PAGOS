@@ -15,6 +15,7 @@ import pint
 from pint.facets.numpy.numpy_func import HANDLED_FUNCTIONS, HANDLED_UFUNCS
 from pint.util import UnitsContainer
 
+from pagos.exceptions import PAGOSUnitError
 from pagos.numpy_rules import (
     FUNCTION_OUTPUT_RULES,
     get_numpy_output_units,
@@ -142,15 +143,29 @@ def lookup_result_to_magnitudes(value, units: pint.Unit | list, gas: str | None)
     return value.to(units).magnitude
 
 
-def convert_and_get_magnitude(value, units, gas: str | None = None):
+def convert_and_get_magnitude(
+    value,
+    units,
+    gas: str | None = None,
+    name: str | None = None,
+    function_name: str | None = None,
+):
     """The magnitude of `value` in `units`. A quantity is converted to `units` (generic
     gas units made specific to `gas` first). Anything else, e.g. a bare number, is
     assumed to already be in `units` and is returned unchanged, as is everything when
-    `units` is None.
+    `units` is None. `name` is the name of the input and `function_name` the name of
+    the function or model it is an input of, for the error message if the units
+    cannot be converted.
     """
     if units is None or not hasattr(value, "units"):
         return value
-    return value.to(specialise_units(units, gas)).magnitude
+    units = specialise_units(units, gas)
+    try:
+        return value.to(units).magnitude
+    except pint.DimensionalityError:
+        raise PAGOSUnitError(
+            value.units, units, input_name=name, function_name=function_name
+        ) from None
 
 
 def unit_lookup(units_out: str | list):
@@ -227,7 +242,9 @@ def add_unit_layer(
         gas = bound.arguments.get("gas")
         for name, value in bound.arguments.items():
             units = (input_units or {}).get(name)
-            bound.arguments[name] = convert_and_get_magnitude(value, units, gas)
+            bound.arguments[name] = convert_and_get_magnitude(
+                value, units, gas, name, func.__name__
+            )
         return to_quantities(fast(*bound.args, **bound.kwargs), output_units, gas)
 
     normal.__doc__ = add_units_to_docstring(func.__doc__, input_units, output_units)
@@ -561,7 +578,15 @@ def rewrite_function(
             print("cycle", c)
         _unit_assignment_visitor.convertlock = set()
         _unit_assignment_visitor.did_anything_change = False
-        _ast = ast.fix_missing_locations(_unit_assignment_visitor.visit(_ast))
+        try:
+            _ast = ast.fix_missing_locations(_unit_assignment_visitor.visit(_ast))
+        except PAGOSUnitError as error:
+            # Say where in the user's function the error is, and leave out the
+            # frames of the visitor (kept when debugging PAGOS itself)
+            error.locate(func, dedent(inspect.getsource(func)))
+            if debug:
+                raise
+            raise error.with_traceback(None) from None
         if not _unit_assignment_visitor.did_anything_change:
             break
         c += 1
@@ -570,8 +595,15 @@ def rewrite_function(
     # so it sees the same constants and functions as the original. It is defined into
     # a separate dictionary, so that it does not overwrite anything in the module
     # (several gas-specific versions of one function can exist side by side).
+    # The tree is compiled directly (not unparsed into text) with the line numbers of
+    # the original file, so that an error while it runs points to the user's code.
+    ast.increment_lineno(_ast, func.__code__.co_firstlineno - 1)
     defined = {}
-    exec(ast.unparse(_ast), func.__globals__, defined)
+    exec(
+        compile(_ast, func.__code__.co_filename, "exec"),
+        func.__globals__,
+        defined,
+    )
     new_func = defined[func.__name__]
     new_func.ast = _ast
     return new_func
@@ -673,9 +705,6 @@ def units_of_temperature_sum(
     return result.units
 
 
-def raise_error_if_invalid(obj):
-    if isinstance(obj, pint.DimensionalityError):
-        raise obj
 
 
 class RemoveAnnotations(ast.NodeTransformer):
@@ -816,7 +845,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         cfactor = ureg._get_conversion_factor(from_units_container, to_units_container)
         if isinstance(cfactor, pint.DimensionalityError):
-            raise cfactor
+            raise PAGOSUnitError(node_units, to_units, node=node)
 
         # Units with an offset (e.g. degC -> K, degC -> degF) are converted as
         # x * cfactor + offset. Pint refuses offset units within compound units
@@ -1609,10 +1638,6 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         # declared output units, made specific to the gas if they are generic
         uo = specialise_units(self.output_units, self.gas)
         if ur != uo and ur is not UNASSIGNED and uo is not None:
-            ur_as_container: UnitsContainer = ur._units
-            uo_as_container: UnitsContainer = uo._units
-            cfactor = ureg._get_conversion_factor(ur_as_container, uo_as_container)
-            raise_error_if_invalid(cfactor)
             new_value_node = self.convert_node_units(node.value, uo)
             ret_node = ast.Return(new_value_node)
             ret_node.units = new_value_node.units

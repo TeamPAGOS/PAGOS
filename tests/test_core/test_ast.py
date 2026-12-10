@@ -4,7 +4,7 @@ import inspect
 from ast import parse
 
 import numpy as np
-from pint import DimensionalityError
+from pagos.exceptions import PAGOSUnitError
 import pytest
 from pytest import approx, raises
 
@@ -336,7 +336,7 @@ def test_AST_with_nan_takes_any_units():
 
 
 def test_AST_with_nonzero_number_and_units_raises():
-    with raises(DimensionalityError):
+    with raises(PAGOSUnitError):
 
         @unit_aware({"a": "kg"}, "kg")
         def myfunc28(a):
