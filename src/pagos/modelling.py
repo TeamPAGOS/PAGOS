@@ -460,6 +460,11 @@ class TracerModel:
             self.objfunc,
             regr_params_object,
             args=(tracers, obs_tr, obs_tr_errs, mc_factors),
+            # With measurement errors, the standard errors of the fitted parameters
+            # follow from them alone, and chi2 tests the model. lmfit's default
+            # scales them by sqrt(reduced chi2), which is only meaningful when the
+            # errors are unknown (and must be estimated from the residuals).
+            scale_covar=obs_tr_errs is None,
         )
         return fit_result
 

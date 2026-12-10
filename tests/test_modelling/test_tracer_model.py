@@ -146,6 +146,25 @@ def test_fit_with_quantities():
     assert result.params["A"].value == approx(1e-4)
 
 
+def test_standard_errors_follow_from_the_measurement_errors():
+    # exact data (chi2 = 0): the standard errors must still come from the
+    # measurement errors, and double when they double (not scaled by chi2)
+    obs = DATA.loc[1, TRACERS].to_numpy(dtype=float)
+
+    def stderr_of_T(relative_error):
+        result = ua_model.fit(
+            fixed_regressors={"S": 20, "p": 1},
+            regressors_to_fit={"T": 5, "A": 5e-5},
+            tracers=TRACERS,
+            obs_tr=obs,
+            obs_tr_errs=obs * relative_error,
+        )
+        return result.params["T"].stderr
+
+    assert stderr_of_T(0.01) > 0.1
+    assert stderr_of_T(0.02) == approx(2 * stderr_of_T(0.01), rel=1e-3)
+
+
 def test_fit_dataframe_recovers_the_parameters():
     result = ua_model.fit_dataframe(
         DATA, TRACERS, {"T": 10, "A": 1e-4}, do_warnings=False, tqdm_bar=False
