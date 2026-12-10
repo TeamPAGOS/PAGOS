@@ -655,6 +655,28 @@ def is_0_or_nan_literal(node: ast.AST) -> bool:
     return node.value == 0 or math.isnan(node.value)
 
 
+def units_of_temperature_sum(
+    ua: pint.Unit, ub: pint.Unit, op: ast.operator
+) -> pint.Unit:
+    """The units of a + b or a - b where a and b are both temperatures, as Pint gives
+    them, e.g. degC for degC + delta_degC, or delta_degC for degC - degC.
+
+    Raises Pint's OffsetUnitCalculusError where Pint finds the operation ambiguous,
+    e.g. degC + degC or K + degC.
+
+    Anything else gives u_a: compound units (e.g. the degC * kg/m^3/K of a term of a
+    polynomial in T) are summed by their scale, as differences, where Pint would
+    refuse them.
+    """
+    temperature = ureg.Unit("K").dimensionality
+    if ua.dimensionality != temperature or ub.dimensionality != temperature:
+        return ua
+    a = ureg.Quantity(1, ua)
+    b = ureg.Quantity(1, ub)
+    result = a + b if isinstance(op, ast.Add) else a - b
+    return result.units
+
+
 def execute_partial_tree(node: ast.AST, in_module: ast.AST, globs):
     load_statement_tree = ast.Module([node], in_module.type_ignores)
     # Execute the load statement
@@ -1493,10 +1515,21 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                     ret_node = ast.BinOp(conv_left_node, node.op, node.right)
                     ret_node.units = ub
                 else:
-                    # a +- b:    b to u_a -> u_a
-                    conv_right_node = self.convert_node_units(node.right, ua)
-                    ret_node = ast.BinOp(node.left, node.op, conv_right_node)
-                    ret_node.units = ua
+                    # Pint decides the units of the result, and refuses ambiguous
+                    # sums of temperatures (degC + degC). a +- 0 is a in u_a.
+                    ur = ua
+                    if not is_0_or_nan_literal(node.right):
+                        ur = units_of_temperature_sum(ua, ub, node.op)
+                    if ur == ub and ur != ua:
+                        # a +- b:    a to u_b -> u_b    (e.g. delta_degC + degC)
+                        conv_left_node = self.convert_node_units(node.left, ub)
+                        ret_node = ast.BinOp(conv_left_node, node.op, node.right)
+                    else:
+                        # a +- b:    b to u_a -> u_r    (u_r is u_a, or for
+                        # differences of temperatures its delta, e.g. degC - degC)
+                        conv_right_node = self.convert_node_units(node.right, ua)
+                        ret_node = ast.BinOp(node.left, node.op, conv_right_node)
+                    ret_node.units = ur
 
             elif isinstance(node.op, ast.Mult):
                 # a * b:    -> u_a * u_b

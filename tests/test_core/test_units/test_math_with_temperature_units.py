@@ -1,35 +1,50 @@
 """
-Tests for unit-awareness in mathematical functions involving annoying temperature units.
-All cases here will raise a warning to the user if attempted.
+Sums and differences of temperatures follow Pint's rules: ambiguous sums with
+offset units (e.g. 3 °C + 3 °C) raise an error, and a difference of temperatures
+(3 °C - 2 °C) is a temperature difference (1 Δ°C).
 """
 
-from pagos.old_core import pQ, _set_fast
+import pint
+import pytest
+from pytest import approx
+
+from pagos.core import unit_aware, ureg
 
 
-def test_add():
-    q1 = pQ(5, "K")
-    q2 = pQ(3, "degC")
-    q3 = pQ(2, "mK")
+@pytest.mark.parametrize(
+    "units_a, units_b",
+    [("K", "degC"), ("degC", "K"), ("degC", "degC"), ("degC", "mK"), ("mK", "degC")],
+)
+def test_ambiguous_sums_of_temperatures_raise(units_a, units_b):
+    with pytest.raises(pint.OffsetUnitCalculusError):
 
-    # 5 K + 3 °C ambiguous, changes to 5 K + 3 Δ°C = (5 + 3) K
-    assert q1 + q2 == pQ(8, "K")
-    # 3 °C + 5 K ambiguous, changes to 3 Δ°C + 5 K = (3 + 5) Δ°C
-    assert q2 + q1 == pQ(8, "delta_degC")
-    # 3 °C + 3 °C ambiguous, changes to 3 Δ°C + 3 Δ°C = (3 + 3) Δ°C
-    assert q2 + q2 == pQ(6, "delta_degC")
-    # 3 °C + 2 mK ambiguous, changes to 3 Δ°C + 2 mK = (3 + 0.002) Δ°C
-    assert q2 + q3 == pQ(3.002, "delta_degC")
-    # 2 mK + 3 °C ambiguous, changes to 2 mK + 3 Δ°C = (2 + 3000) mK
-    assert q3 + q2 == pQ(3002, "mK")
+        @unit_aware({"a": units_a, "b": units_b}, "K")
+        def add(a, b):
+            return a + b
 
-    # fast mode
-    _set_fast(True)
-    q1 = pQ(5, "K")
-    q2 = pQ(3, "degC")
-    q3 = pQ(2, "mK")
-    assert q1 + q2 == pQ(8, "K")
-    assert q2 + q1 == pQ(8, "delta_degC")
-    assert q2 + q2 == pQ(6, "delta_degC")
-    assert q2 + q3 == pQ(3.002, "delta_degC")
-    assert q3 + q2 == pQ(3002, "mK")
-    _set_fast(False)
+
+def test_temperature_plus_temperature_difference_as_in_pint():
+    @unit_aware({"a": "degC", "b": "delta_degC"}, "degC")
+    def add(a, b):
+        return a + b
+
+    # 3 °C + 2 Δ°C = 5 °C
+    assert add.fast(3, 2) == approx(5)
+
+
+@pytest.mark.parametrize(
+    "units_a, units_b, units_out",
+    [
+        ("delta_degC", "degC", "degC"),  # 3 Δ°C - 2 °C = 1 °C
+        ("degC", "degC", "delta_degC"),  # 3 °C - 2 °C = 1 Δ°C
+        ("degC", "K", "delta_degC"),  # 3 °C - 2 K = 274.15 Δ°C
+        ("K", "degC", "K"),  # 3 K - 2 °C = -272.15 K
+    ],
+)
+def test_differences_of_temperatures_as_in_pint(units_a, units_b, units_out):
+    @unit_aware({"a": units_a, "b": units_b}, units_out)
+    def subtract(a, b):
+        return a - b
+
+    expected = (ureg.Quantity(3, units_a) - ureg.Quantity(2, units_b)).to(units_out)
+    assert subtract.fast(3, 2) == approx(expected.magnitude)
