@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from pagos.core import unit_aware
-from pagos.gas import abn, calc_Ceq, calc_Sc
+from pagos.gas import abn, calc_Ceq, calc_Sc, get_ice_frac_coeff, calc_dCeq_dT
 from pagos.modelling import TracerModel
 from pagos.units import PAGOSQuantity
 from pagos.water import calc_kinvisc
@@ -270,3 +270,212 @@ def ce(
 
 
 ce_model = TracerModel(ce)
+
+
+@unit_aware(
+    {
+        "gas": None,
+        "T": "degC",
+        "S": "permille",
+        "p": "atm",
+        "A": "mol/kg",
+        "R": "dimensionless",
+    },
+    "mol_g/kg",
+)
+def taylor_swif(
+    gas: str,
+    T: float | PAGOSQuantity,
+    S: float | PAGOSQuantity,
+    p: float | PAGOSQuantity,
+    A: float | PAGOSQuantity,
+    R: float | PAGOSQuantity,
+):
+    """Taylor_SWIF model from Hubner et al. 2026 (https://doi.org/10.1029/2025JC023940).
+    * C = [1 - R(κ - 1)] [Cₑ(T, S, p) + Aχ]
+        * Cₑ(T, S, p) = equilibrium concentration at water recharge temperature T, salinity S and air pressure p
+        * R = dimensionless fraction of remaining ice after surface water freezing/melting
+        * A = excess air in same units as Cₑ
+        * χ = atmospheric abundance of given gas
+        * κ = ice fractionation coefficient of given gas
+
+    Fractionation assumed not to occur on melting.
+
+    ## Units
+        **default units in** — `T`: °C, `S`: ‰, `p`: atm, `A`: mol/kg, `R`: dimensionless
+        **default units out** — mol_gas/kg
+
+    Args:
+        gas (str): _description_
+        T (float | PAGOSQuantity): Temperature of the water
+        S (float | PAGOSQuantity): Salinity of the water
+        p (float | PAGOSQuantity): Pressure over the water
+        A (float | PAGOSQuantity): Excess air
+        R (float | PAGOSQuantity): Dimensionless remaining ice fraction
+    """
+    kappa = get_ice_frac_coeff(gas)
+    chi = abn(gas)
+    ceq = calc_Ceq(gas, T, S, p)
+    Lambda = 1 - R * (kappa - 1)
+    return Lambda * (ceq + A * chi)
+
+
+taylor_swif_model = TracerModel(taylor_swif)
+
+
+@unit_aware(
+    {
+        "gas": None,
+        "T": "degC",
+        "S": "permille",
+        "p": "atm",
+        "A": "mol/kg",
+        "R": "dimensionless",
+    },
+    "mol_g/kg",
+)
+def taylor_swift(
+    gas: str,
+    T: float | PAGOSQuantity,
+    S: float | PAGOSQuantity,
+    p: float | PAGOSQuantity,
+    A: float | PAGOSQuantity,
+    R: float | PAGOSQuantity,
+):
+    """Taylor_SWIFT model from Hubner et al. 2026 (https://doi.org/10.1029/2025JC023940).
+    * C = [1 - R(κ - 1)] [Cₑ(T, S, p) + Aχ]
+        * Cₑ(T, S, p) = equilibrium concentration at water recharge temperature T, salinity S and air pressure p
+        * R = dimensionless fraction of remaining ice after surface water freezing/melting
+        * A = excess air in same units as Cₑ
+        * χ = atmospheric abundance of given gas
+        * κ = ice fractionation coefficient of given gas
+
+    Fractionation occurs on melting, leading to a quadratic kappa-signature.
+
+    ## Units
+        **default units in** — `T`: °C, `S`: ‰, `p`: atm, `A`: mol/kg, `R`: dimensionless
+        **default units out** — mol_gas/kg
+
+    Args:
+        gas (str): _description_
+        T (float | PAGOSQuantity): Temperature of the water
+        S (float | PAGOSQuantity): Salinity of the water
+        p (float | PAGOSQuantity): Pressure over the water
+        A (float | PAGOSQuantity): Excess air
+        R (float | PAGOSQuantity): Dimensionless remaining ice fraction
+    """
+    kappa = get_ice_frac_coeff(gas)
+    chi = abn(gas)
+    ceq = calc_Ceq(gas, T, S, p)
+    Lambda = 1 - R * (kappa**2 - 1)
+    return Lambda * (ceq + A * chi)
+
+
+taylor_swift_model = TracerModel(taylor_swift)
+
+
+@unit_aware(
+    {
+        "gas": None,
+        "T": "degC",
+        "S": "permille",
+        "p": "atm",
+        "zeta": "mol/kg",
+        "omega": "dimensionless",
+    },
+    "mol_g/kg",
+)
+def dwarf(
+    gas: str,
+    T: float | PAGOSQuantity,
+    S: float | PAGOSQuantity,
+    p: float | PAGOSQuantity,
+    zeta: float | PAGOSQuantity,
+    omega: float | PAGOSQuantity,
+):
+    """DWARF model from Hubner et al. 2026 (https://doi.org/10.1029/2025JC023940).
+    * C = [Cₑ(T, S, p) + ζχ] / [1 + ω(κ - 1)]
+        * Cₑ(T, S, p) = equilibrium concentration at water inflow temperature T, salinity S and air pressure p
+        * ω = dimensionless freeze-to-flush rate ratio
+        * ζ = total excess air in same units as Cₑ
+        * χ = atmospheric abundance of given gas
+        * κ = ice fractionation coefficient of given gas
+
+    ## Units
+        **default units in** — `T`: °C, `S`: ‰, `p`: atm, `zeta`: mol/kg, `omega`: dimensionless
+        **default units out** — mol_gas/kg
+
+    Args:
+        gas (str): _description_
+        T (float | PAGOSQuantity): Temperature of the water
+        S (float | PAGOSQuantity): Salinity of the water
+        p (float | PAGOSQuantity): Pressure over the water
+        ζ (float | PAGOSQuantity): Total excess air
+        ω (float | PAGOSQuantity): Dimensionless freeze-to-flush rate ratio
+    """
+    kappa = get_ice_frac_coeff(gas)
+    chi = abn(gas)
+    ceq = calc_Ceq(gas, T, S, p)
+    Lambda = 1 / (1 + omega * (kappa - 1))
+    return Lambda * (ceq + zeta * chi)
+
+
+dwarf_model = TracerModel(dwarf)
+
+
+@unit_aware(
+    {
+        "gas": None,
+        "T": "degC",
+        "T_m": "degC",
+        "S": "permille",
+        "p": "atm",
+        "zeta": "mol/kg",
+        "omega": "dimensionless",
+    },
+    "mol_g/kg",
+)
+def qs_dwarf(
+    gas: str,
+    T: float | PAGOSQuantity,
+    T_m: float | PAGOSQuantity,
+    S: float | PAGOSQuantity,
+    p: float | PAGOSQuantity,
+    zeta: float | PAGOSQuantity,
+    omega: float | PAGOSQuantity,
+):
+    """QS-DWARF model from Hubner et al. 2026 (https://doi.org/10.1029/2025JC023940).
+    * C = [Cₑ(T, S, p) + ζχ] / [1 + ω(κ - 1) + dCₑ/dT (Tₘ - T) / Cₑ(Tₘ, S, p)]
+        * Cₑ(T, S, p) = equilibrium concentration at water inflow temperature T, salinity S and air pressure p
+        * Cₑ(Tₘ, S, p) = equilibrium concentration at in-situ temperature Tₘ, salinity S and air pressure p
+        * dCₑ/dT = derivative of equilibrium concentration, evaluated at Tₘ
+        * ω = dimensionless freeze-to-flush rate ratio
+        * ζ = total excess air in same units as Cₑ
+        * χ = atmospheric abundance of given gas
+        * κ = ice fractionation coefficient of given gas
+
+    Fractionation occurs on melting, leading to a quadratic kappa-signature.
+
+    ## Units
+        **default units in** — `T`: °C, `T_m`: °C, `S`: ‰, `p`: atm, `zeta`: mol/kg, `omega`: dimensionless
+        **default units out** — mol_gas/kg
+
+    Args:
+        gas (str): _description_
+        T (float | PAGOSQuantity): Inflow temperature of the water
+        T_m (float | PAGOSQuantity): In-situ temperature of the water
+        S (float | PAGOSQuantity): Salinity of the water
+        p (float | PAGOSQuantity): Pressure over the water
+        ζ (float | PAGOSQuantity): Total excess air
+        ω (float | PAGOSQuantity): Dimensionless freeze-to-flush rate ratio
+    """
+    kappa = get_ice_frac_coeff(gas)
+    chi = abn(gas)
+    ceq = calc_Ceq(gas, T, S, p)
+    ceq_Tm = calc_Ceq(gas, T_m, S, p)
+    dceq_dT = calc_dCeq_dT(gas, T_m, S, p)
+    Lambda = 1 / (1 + omega * (kappa - 1) + dceq_dT / ceq_Tm * (T_m - T))
+    return Lambda * (ceq + zeta * chi)
+
+
+qs_dwarf_model = TracerModel(qs_dwarf)

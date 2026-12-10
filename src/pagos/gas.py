@@ -9,6 +9,7 @@ from pagos.constants import (
     CFC_WARNERWEISS_85_COEFFS,
     EYRING_36_COEFFS,
     EYRING_36_HAMME_SALT_CORRECTION,
+    ICE_FRACTIONATION_COEFFS,
     K100,
     MGC,
     MOLAR_MASSES,
@@ -20,9 +21,9 @@ from pagos.constants import (
     WANNINKHOF_92_SALTFACTOR_COEFFS,
     ArNeN2_HAMMEEMERSON_04_COEFFS,
 )
-from pagos.units import PAGOSQuantity, pQ
 from pagos.core import unit_aware, unit_lookup
-from pagos.water import calc_kinvisc, calc_vappres
+from pagos.units import PAGOSQuantity, pQ
+from pagos.water import calc_kinvisc, calc_vappres, calc_vappres_Tderiv
 
 
 @unit_lookup("mol_g/mol")
@@ -88,6 +89,11 @@ def get_HE04_coeffs(gas: str):
     return list(ArNeN2_HAMMEEMERSON_04_COEFFS[gas].values())
 
 
+@unit_lookup("dimensionless")
+def get_ice_frac_coeff(gas: str):
+    return ICE_FRACTIONATION_COEFFS[gas]
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
 def __calc_Sc_W92(
     gas,
@@ -150,6 +156,26 @@ def __calc_Cstar_J19(gas, T: float, S: float) -> float:
     return Cstar
 
 
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
+def __calc_dCstar_dT_J19(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_J19(gas, T, S)
+    A0, AR, AL, A1, B0, B1, B2, C0 = get_J19_coeffs(gas)
+    dexp_dTN = -AR / T_N**2 + AL / T_N + A1 + S * (B1 + 2 * B2 * T_N)
+    return 1 / K100 * Cstar * dexp_dTN
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
+def __calc_dCstar_dS_J19(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_J19(gas, T, S)
+    A0, AR, AL, A1, B0, B1, B2, C0 = get_J19_coeffs(gas)
+    dexp_dS = B0 + B1 * T_N + B2 * T_N**2 + 2 * S * C0
+    return Cstar * dexp_dS
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
 def __calc_Cstar_WW85(gas, T: float, S: float, ab: str = "default") -> float:
     T_K = T.to("K")
@@ -175,6 +201,31 @@ def __calc_Cstar_WW85(gas, T: float, S: float, ab: str = "default") -> float:
     return Cstar
 
 
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def __calc_dCstar_dT_WW85(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_WW85(gas, T, S, ab)
+    a1, a2, a3, a4, b1, b2, b3 = get_WW85_coeffs(gas)
+    dexp_dTN = -a2 / T_N**2 + a3 / T_N + 2 * a4 * T_N + S * (b2 + 2 * b3 * T_N)
+    return 1 / K100 * Cstar * dexp_dTN
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"},
+    "mol_g/kg/permille",
+)
+def __calc_dCstar_dS_WW85(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_WW85(gas, T, S, ab)
+    a1, a2, a3, a4, b1, b2, b3 = get_WW85_coeffs(gas)
+    dexp_dS = b1 + b2 * T_N + b3 * T_N**2
+    return Cstar * dexp_dS
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
 def __calc_Cstar_B02(gas, T: float, S: float, ab: str = "default") -> float:
     T_K = T.to("K")
@@ -191,6 +242,31 @@ def __calc_Cstar_B02(gas, T: float, S: float, ab: str = "default") -> float:
         * ab
     )
     return Cstar
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def __calc_dCstar_dT_B02(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_B02(gas, T, S, ab)
+    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)
+    dexp_dTN = -a2 / T_N**2 + a3 / T_N + S * (b2 + 2 * b3 * T_N)
+    return 1 / K100 * Cstar * dexp_dTN
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"},
+    "mol_g/kg/permille",
+)
+def __calc_dCstar_dS_B02(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_B02(gas, T, S, ab)
+    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)
+    dexp_dS = b1 + b2 * T_N + b3 * T_N**2
+    return Cstar * dexp_dS
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
@@ -212,6 +288,28 @@ def __calc_Cstar_HE04(gas, T: float, S: float) -> float:
     return Cstar
 
 
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
+def __calc_dCstar_dT_HE04(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_s = np.log((pQ(298.15, "degC") - T) / T_K)
+    Cstar = __calc_Cstar_HE04(gas, T, S)
+    A0, A1, A2, A3, B0, B1, B2 = get_HE04_coeffs(gas)
+    # T_s = ln(298.15 - t) - ln(273.15 + t), with t in °C
+    dTs_dT = -1 / (pQ(298.15, "degC") - T) - 1 / T_K
+    dexp_dTs = A1 + 2 * A2 * T_s + 3 * A3 * T_s**2 + S * (B1 + 2 * B2 * T_s)
+    return Cstar * dexp_dTs * dTs_dT
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
+def __calc_dCstar_dS_HE04(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_s = np.log((pQ(298.15, "degC") - T) / T_K)
+    Cstar = __calc_Cstar_HE04(gas, T, S)
+    A0, A1, A2, A3, B0, B1, B2 = get_HE04_coeffs(gas)
+    dexp_dS = B0 + B1 * T_s + B2 * T_s**2
+    return Cstar * dexp_dS
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
 def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
     match gas:
@@ -227,6 +325,38 @@ def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
 
 
 @unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def calc_dCstar_dT(gas: str, T: float, S: float, ab: float | str = "default"):
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
+            return __calc_dCstar_dT_J19(gas, T, S)
+        case "CFC11" | "CFC12":
+            return __calc_dCstar_dT_WW85(gas, T, S, ab)
+        case "SF6":
+            return __calc_dCstar_dT_B02(gas, T, S, ab)
+        case "N2":
+            return __calc_dCstar_dT_HE04(gas, T, S)
+    raise NotImplementedError(f"dC*/dT calculation not implemented for {gas}")
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/permille"
+)
+def calc_dCstar_dS(gas: str, T: float, S: float, ab: float | str = "default"):
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
+            return __calc_dCstar_dS_J19(gas, T, S)
+        case "CFC11" | "CFC12":
+            return __calc_dCstar_dS_WW85(gas, T, S, ab)
+        case "SF6":
+            return __calc_dCstar_dS_B02(gas, T, S, ab)
+        case "N2":
+            return __calc_dCstar_dS_HE04(gas, T, S)
+    raise NotImplementedError(f"dC*/dS calculation not implemented for {gas}")
+
+
+@unit_aware(
     {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
     "mol_g/kg",
 )
@@ -238,6 +368,41 @@ def calc_Ceq(gas, T: float, S: float, p: float, ab: float | str = "default") -> 
     pref = (p - e_w) / (PAT - e_w)
 
     return pref * Cstar
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg/K",
+)
+def calc_dCeq_dT(
+    gas, T: float, S: float, p: float, ab: float | str = "default"
+) -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    de_w_dT = calc_vappres_Tderiv(T).to("atm/K")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
+    dCstar_dT = calc_dCstar_dT(gas, T, S, ab)
+    pref = (p - e_w) / (PAT - e_w)
+
+    return pref * (dCstar_dT - Cstar * de_w_dT * (1 / (p - e_w) - 1 / (PAT - e_w)))
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg/permille",
+)
+def calc_dCeq_dS(
+    gas, T: float, S: float, p: float, ab: float | str = "default"
+) -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
+    dCstar_dS = calc_dCstar_dS(gas, T, S, ab)
+    pref = (p - e_w) / (PAT - e_w)
+
+    return pref * dCstar_dS
 
 
 if __name__ == "__main__":
