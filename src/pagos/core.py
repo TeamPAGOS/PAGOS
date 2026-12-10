@@ -673,14 +673,6 @@ def units_of_temperature_sum(
     return result.units
 
 
-def execute_partial_tree(node: ast.AST, in_module: ast.AST, globs):
-    load_statement_tree = ast.Module([node], in_module.type_ignores)
-    # Execute the load statement
-    _temp_globals = globs
-    exec(ast.unparse(load_statement_tree), _temp_globals)
-    return globs
-
-
 def raise_error_if_invalid(obj):
     if isinstance(obj, pint.DimensionalityError):
         raise obj

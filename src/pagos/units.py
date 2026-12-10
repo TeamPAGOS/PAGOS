@@ -29,25 +29,7 @@ with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases
     gases_info = json.load(gases_file)["gases"]
 
 
-# Converters
-# NOTE: the __setattr__ syntax here is a bit ugly, would be nicer to set gas and scale like regular dataclass fields,
-# but this is the only way I could get it to work while still inheriting from ScaleConverter
-@dataclass(frozen=True)
-class GramGasConverter(ScaleConverter):
-    def __init__(self, gas):
-        super().__init__(scale=None)
-        object.__setattr__(self, "gas", gas)
-        object.__setattr__(self, "scale", 1 / _MOLAR_MASSES_G_G_PER_MOL_G[gas])
-
-
-@dataclass(frozen=True)
-class CcSTPGasConverter(ScaleConverter):
-    def __init__(self, gas):
-        super().__init__(scale=None)
-        object.__setattr__(self, "gas", gas)
-        object.__setattr__(self, "scale", 1 / _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[gas])
-
-
+# Converter
 @dataclass(frozen=True)
 class GenericPAGOSConverter(ScaleConverter):
     scale: Symbol
@@ -152,17 +134,6 @@ class PAGOSQuantity(UnitRegistry.Quantity):
         for i, u in enumerate(unit_items):
             if u[0].endswith("_gas"):
                 unit_items[i] = (u[0].replace("_gas", f"_{gas}"), u[1])
-        changed_units = units._REGISTRY.Unit(UnitsContainer(unit_items))
-        return changed_units
-
-    @classmethod
-    def change_specific_units_to_generic(cls, units: pint.Unit):
-        """Replaces all instances of specific gas suffixs with generic marker '_gas'"""
-        unit_items = [u for u in units._units.unit_items()]
-        for i, u in enumerate(unit_items):
-            if u[0].endswith(tuple(f"_{g}" for g in gas_names)):
-                gas = u[0].split("_")[-1]
-                unit_items[i] = (u[0].replace(f"_{gas}", "_gas"), u[1])
         changed_units = units._REGISTRY.Unit(UnitsContainer(unit_items))
         return changed_units
 
