@@ -140,6 +140,9 @@ def get_numpy_rule(f) -> tuple | None:
         NumPy function with a rule. `all_args_have_units` is True for ufuncs, and
         False for other functions, where only the first argument has units.
     """
+    # Python's abs follows the same rule as np.abs
+    if f is abs:
+        f = np.absolute
     name = getattr(f, "__name__", None)
     if isinstance(f, np.ufunc) and name in UFUNC_RULES:
         input_rule, output_rule = UFUNC_RULES[name]

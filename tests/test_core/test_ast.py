@@ -200,6 +200,15 @@ def test_AST_with_numpy_ufunc_with_one_argument():
     assert myfunc17.fast(4, 3) == approx(203)
 
 
+def test_AST_with_python_abs():
+    @unit_aware({"a": "kg", "b": "g"}, "g")
+    def absolute_difference(a, b):
+        return abs(a - b)
+
+    # |1 kg - 3000 g| = |1 kg - 3 kg| = 2 kg = 2000 g
+    assert absolute_difference.fast(1, 3000) == approx(2000)
+
+
 def test_AST_with_numpy_ufunc_with_consistent_inputs():
     @unit_aware({"a": "kg", "b": "g"}, "g")
     def myfunc18(a, b):
