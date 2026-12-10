@@ -7,13 +7,10 @@ name = "pagos"
 version = "1.0.0"
 dependencies = [
   "lmfit>=1.2.2",
-  "magicgui>=0.10.1",
   "matplotlib>=3.8.2",
   "numpy>=1.26.2",
   "pandas>=2.2.0",
   "Pint>=0.24.4",
-  "pyside6>=6.10.2",
-  "qtpy>=2.4.3",
   "sympy>=1.13",
   "tqdm>=4.66.2",
 ]
@@ -32,6 +29,3 @@ docs = ["mkdocs", "mkdocs-material", "mike"]
 
 [project.urls]
 Homepage = "https://github.com/TeamPAGOS/PAGOS"
-
-[project.scripts]
-pagos = "pagos.gui.maingui:main"
