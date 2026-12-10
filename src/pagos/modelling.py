@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from lmfit import Parameters, minimize
 from matplotlib import pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.ticker import ScalarFormatter
 from tqdm import tqdm
 
 from pagos.batch_fit import VectorisedWithFallback, lmdif
@@ -23,17 +25,30 @@ from pagos.units import PAGOSQuantity, pQ, ureg
 rng = np.random.default_rng()
 
 
+def param_label(name: str, units) -> str:
+    """A parameter's name with its units, e.g. T [°C]; just the name if it has none."""
+    return name if units is None or units.dimensionless else f"{name} [{units:~P}]"
+
+
+def power_and_decimals(mean: float, std: float) -> tuple[int, int]:
+    """How to write a mean and standard deviation: the power of ten shared by both
+    (0 unless the mean is very large or small), and the number of decimals that
+    gives the standard deviation 2 significant figures, e.g. (-4, 2) for
+    4.48e-4 ± 0.17e-4."""
+    exponent = int(np.floor(np.log10(abs(mean)))) if mean != 0 else 0
+    if -2 <= exponent < 4:
+        exponent = 0
+    decimals = max(0, 1 - int(np.floor(np.log10(std / 10**exponent))))
+    return exponent, decimals
+
+
 def format_mean_std(mean: float, std: float) -> str:
     """A mean and standard deviation, with the standard deviation to 2 significant
     figures, e.g. 8.64 ± 0.51 or (4.48 ± 0.17)e-4."""
     if not (np.isfinite(mean) and np.isfinite(std) and std > 0):
         return f"{mean:.4g} ± {std:.2g}"
-    # very large or small values get a shared power of ten
-    exponent = int(np.floor(np.log10(abs(mean)))) if mean != 0 else 0
-    if -2 <= exponent < 4:
-        exponent = 0
+    exponent, decimals = power_and_decimals(mean, std)
     mean, std = mean / 10**exponent, std / 10**exponent
-    decimals = max(0, 1 - int(np.floor(np.log10(std))))
     text = f"{mean:.{decimals}f} ± {std:.{decimals}f}"
     return f"({text})e{exponent}" if exponent else text
 
@@ -87,7 +102,7 @@ def mc_fit_summary(draws: pd.DataFrame, model_name: str, units: dict, descriptio
     ]
     stats = fitted.groupby(level="sample").agg(["mean", "std"])
     results = pd.DataFrame(
-        {f"{p} / {units[p]:~P}": [format_mean_std(m, s) for m, s in stats[p].to_numpy()] for p in names},
+        {param_label(p, units[p]): [format_mean_std(m, s) for m, s in stats[p].to_numpy()] for p in names},
         index=stats.index,
     )
     max_rows = 10
@@ -153,12 +168,12 @@ def fit_summary(results: dict, model_name: str, units: dict, weighted: bool) -> 
         if weighted:
             lines.append(f"red. χ² = {reduced_chi2_text(first)} ({first.nfree} degrees of freedom)")
         lines += ["", "Results (value ± standard error):"]
-        width = max(len(f"{n} / {units[n]:~P}") for n in names)
-        lines += [f"  {f'{n} / {units[n]:~P}':<{width}}  {value_text(first, n)}" for n in names]
+        width = max(len(param_label(n, units[n])) for n in names)
+        lines += [f"  {param_label(n, units[n]):<{width}}  {value_text(first, n)}" for n in names]
     else:
         failed = sum(not r.success for r in results.values())
         lines.append(f"{len(results)} samples: {len(results) - failed} fits succeeded, {failed} failed")
-        table = {f"{n} / {units[n]:~P}": [value_text(r, n) for r in results.values()] for n in names}
+        table = {param_label(n, units[n]): [value_text(r, n) for r in results.values()] for n in names}
         if weighted:
             table[f"red. χ² ({first.nfree} dof)"] = [reduced_chi2_text(r) for r in results.values()]
         table = pd.DataFrame(table, index=pd.Index(list(results), name="sample"))
@@ -232,6 +247,10 @@ class FitDataFrameResult:
         self.draws: pd.DataFrame | None = None
         # the fit summary, printed at the end of the fit (see mc_fit_summary)
         self.summary: str | None = None
+        # units of the fitted parameters (for plots)
+        self.units: dict = {}
+        # name of the model function (for plots)
+        self.model_name: str | None = None
 
     def get_draws(self) -> pd.DataFrame | None:
         """The record of a Monte Carlo procedure: one row per fit, indexed by
@@ -275,21 +294,114 @@ class FitDataFrameResult:
         else:
             return {p: _return(p) for p in param}
 
-    def plot_results(self):
-        if self.came_from_mc_procedure:
-            results = self.get_results()
-            fig, ax = plt.subplots(
-                n_samples := len(list(results.values())[0]),  # noqa: RUF015
-                len(self.regressors_to_fit),
+    def plot_correlations(self, sample=None, bins: int = 40):
+        """Plots the Monte Carlo results of one sample: each pair of fitted
+        parameters as a 2D histogram (with Spearman's rank correlation ρ), each
+        parameter as a histogram, and summary statistics. Failed fits are left out.
+
+        Args:
+            sample: the index of the sample in the fitted DataFrame. None: all
+                samples, one figure each. Defaults to None.
+            bins (int): number of bins along each axis. Defaults to 40.
+
+        Returns:
+            Figure | list[Figure]: the figure, or a list of figures if `sample` is None
+        """
+        if self.draws is None:
+            raise ValueError(
+                "Correlations can only be plotted after a Monte Carlo fit (fit_dataframe with nmc)."
             )
-            for i, p in enumerate(self.regressors_to_fit):
-                for j in range(n_samples):
-                    ax[j, i].hist(results[p][j])
-                ax[0, i].set_title(p)
-            fig.tight_layout()
-            plt.show()
-        else:
-            raise NotImplementedError()
+        if sample is None:
+            samples = self.draws.index.get_level_values("sample").unique()
+            return [self.plot_correlations(s, bins) for s in samples]
+
+        fitted = self.draws["fitted"].loc[sample]
+        n_draws = len(fitted)
+        fitted = fitted[np.isfinite(fitted).all(axis=1)]
+        params = list(fitted.columns)
+        n = len(params)
+        rho = fitted.corr(method="spearman")
+
+        blue, red = "#257de0", "#ec4647"
+        # light blue (one draw) to dark blue (most draws): no bin with draws is white
+        cmap = LinearSegmentedColormap.from_list("pagos_blues", ["#cfe2f8", blue, "#0b2f5c"])
+
+        # text size, readable when printed
+        fontsize = 12
+        fig, axes = plt.subplots(n, n, squeeze=False, figsize=(3 * n + 0.6, 3 * n), layout="constrained")
+        for i, py in enumerate(params):  # row: parameter on the y axis
+            for j, px in enumerate(params):  # column: parameter on the x axis
+                ax = axes[i, j]
+                if j > i:
+                    # the upper triangle is left for the statistics
+                    ax.axis("off")
+                    continue
+                x = fitted[px].to_numpy()
+                if i == j:
+                    ax.hist(x, bins=bins, color=blue)
+                    ax.axvline(x.mean(), color=red, lw=1)
+                    ax.set_title(px, fontsize=fontsize)
+                    ax.set_yticks([])
+                    ax.spines[["top", "right", "left"]].set_visible(False)
+                else:
+                    ax.hist2d(x, fitted[py].to_numpy(), bins=bins, cmap=cmap, cmin=1)
+                    # the means, as the lines on the diagonal
+                    # (drawn over the ρ label, which could otherwise hide it)
+                    ax.plot(x.mean(), fitted[py].mean(), marker="x", color=red, markersize=9, mew=2, zorder=5)
+                    ax.text(
+                        0.04, 0.94, f"ρ = {rho.loc[px, py]:.2f}", transform=ax.transAxes,
+                        fontsize=fontsize, va="top", bbox={"boxstyle": "round,pad=0.2", "fc": "white", "ec": "none", "alpha": 0.8},
+                    )
+                    ax.spines[["top", "right"]].set_visible(False)
+                    ax.set_ylim(fitted[py].min(), fitted[py].max())
+                ax.set_xlim(x.min(), x.max())
+                # very small or large numbers get a shared power of ten
+                for axis in (ax.xaxis, ax.yaxis):
+                    formatter = ScalarFormatter(useMathText=True)
+                    formatter.set_powerlimits((-2, 4))
+                    axis.set_major_formatter(formatter)
+                ax.tick_params(labelsize=fontsize - 1)
+                ax.xaxis.offsetText.set_fontsize(fontsize - 1)
+                ax.yaxis.offsetText.set_fontsize(fontsize - 1)
+                if i == n - 1:
+                    ax.set_xlabel(param_label(px, self.units.get(px)), fontsize=fontsize)
+                else:
+                    ax.tick_params(labelbottom=False)
+                if j == 0 and i > 0:
+                    ax.set_ylabel(param_label(py, self.units.get(py)), fontsize=fontsize)
+                elif i != j:
+                    ax.tick_params(labelleft=False)
+
+        stats = [f"Model: {self.model_name}", f"Sample {sample}: {n_draws} draws, {n_draws - len(fitted)} failed"]
+        superscript = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+        for p in params:
+            values = fitted[p].to_numpy()
+            mean, std = values.mean(), values.std(ddof=1)
+            low, median, high = np.percentile(values, [2.5, 50, 97.5])
+            # every number of p in the same power of ten and decimals as its std
+            exponent, decimals = power_and_decimals(mean, std) if std > 0 else (0, 4)
+            u = self.units.get(p)
+            u_text = [] if u is None or u.dimensionless else [f"{u:~P}"]
+            power = [f"10{str(exponent).translate(superscript)}"] if exponent else []
+            heading = f"{p} [{' '.join(power + u_text)}]" if power or u_text else p
+
+            def num(v, exponent=exponent, decimals=decimals):
+                return f"{v / 10**exponent:.{decimals}f}"
+
+            stats += [
+                "",
+                heading,
+                f"    {num(mean)} ± {num(std)}",
+                f"    median {num(median)}, 95% in {num(low)}–{num(high)}",
+            ]
+        # in the top right corner, over the empty upper triangle (lines aligned left)
+        text = axes[0, n - 1].text(
+            1, 1, "\n".join(stats), transform=axes[0, n - 1].transAxes,
+            ha="right", va="top", multialignment="left", fontsize=fontsize,
+        )
+        # it may reach down over the empty panels below: the layout must not make room for it
+        text.set_in_layout(False)
+        return fig
 
 
 def _convert_column(
@@ -807,10 +919,12 @@ class TracerModel:
         ).sort_index()
 
         fast = self.model_function.fast
+        out_dfs.units = {r: self.default_units_in[r] for r in names}
+        out_dfs.model_name = self.model_function.__name__
         out_dfs.summary = mc_fit_summary(
             out_dfs.draws,
             self.model_function.__name__,
-            {r: self.default_units_in[r] for r in names},
+            out_dfs.units,
             fast.mc_descriptions,
             fast.mc_shared,
         )

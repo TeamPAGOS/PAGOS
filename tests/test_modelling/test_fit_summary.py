@@ -28,7 +28,7 @@ def test_fit_summary_is_printed_and_kept(capsys):
     assert result.summary in capsys.readouterr().out
     # chi2 divided by the degrees of freedom (5 tracers - 2 fitted parameters)
     assert f"red. χ² = {result.chisqr / 3:.2f} (3 degrees of freedom)" in result.summary
-    assert "T / °C" in result.summary
+    assert "T [°C]" in result.summary
     assert "T - A: " in result.summary
 
 
