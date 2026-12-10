@@ -24,13 +24,6 @@ from pagos.units import PAGOSQuantity, pQ
 from pagos.core import unit_aware, unit_lookup
 from pagos.water import calc_kinvisc, calc_vappres
 
-PREDEFINED_GASES = ["He", "Ne", "Ar", "Kr", "Xe", "N2", "CFC11", "CFC12", "SF6"]
-
-# Gases grouped according to properties
-STABLETRANSIENTGASES = ["CFC11", "CFC12", "SF6"]
-NOBLEGASES = ["He", "Ne", "Ar", "Kr", "Xe"]
-BIOLOGICALGASES = ["N2"]
-
 
 @unit_lookup("mol_g/mol")
 def abn(gas: str):
