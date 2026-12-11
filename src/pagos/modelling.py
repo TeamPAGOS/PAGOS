@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections.abc import Callable
 from functools import reduce
 from inspect import getfullargspec, signature
@@ -195,6 +197,22 @@ def fit_summary(results: dict, model_name: str, units: dict, weighted: bool) -> 
     return "\n".join(lines)
 
 
+def _tick(stop: threading.Event, text: str):
+    """Shows that a long calculation is still running: writes `text` followed by
+    1, 2, 3, 1, ... dots and the elapsed time on one terminal line, every half second,
+    until `stop` is set. Then clears the line. Run in a background thread."""
+    start = time.perf_counter()
+    n = 0
+    line = ""
+    # wait() sleeps for 0.5 s, or returns True at once when stop is set
+    while not stop.wait(0.5):
+        n = n % 3 + 1
+        line = f"{text}{'.' * n:<3} ({time.perf_counter() - start:.0f} s)"
+        # \r returns to the start of the line, so each line overwrites the last
+        print(f"\r{line}", end="", flush=True)
+    print("\r" + " " * len(line) + "\r", end="", flush=True)
+
+
 class FitDataFrameResult:
     def __init__(
         self,
@@ -210,22 +228,15 @@ class FitDataFrameResult:
             n_mc_draws (int): Number of MC draws
         """
         self.regressors_to_fit = regressors_to_fit
+        self.index = index
 
-        # create empty results frames
         if n_mc_draws:
             self.came_from_mc_procedure = True
-            self.mc_frames: list[pd.DataFrame] = [
-                pd.DataFrame(
-                    index=index,
-                    columns=(
-                        regressors_to_fit
-                        if isinstance(regressors_to_fit, list)
-                        else regressors_to_fit.keys()
-                    ),
-                    dtype=np.float64,
-                )
-                for k in range(n_mc_draws)
-            ]
+            # the fitted parameters of every draw, shape (draws, samples, parameters),
+            # in the order of `index` and `regressors_to_fit`. Set by
+            # TracerModel._fit_dataframe_mc_batched. (One DataFrame per draw, as
+            # without MC, would take far longer to make than the fits themselves.)
+            self.mc_params: np.ndarray | None = None
         else:
             self.came_from_mc_procedure = False
             # create only one frame if MC procedure was not performed
@@ -279,12 +290,11 @@ class FitDataFrameResult:
         """
 
         def _return(p):
-            if len(self.mc_frames) == 1:
-                return np.array([self.mc_frames[0][p].to_numpy()]).transpose().flatten()
-            else:
-                return np.array(
-                    [mc_frame[p].to_numpy() for mc_frame in self.mc_frames]
-                ).transpose()
+            if self.came_from_mc_procedure:
+                i = list(self.regressors_to_fit).index(p)
+                return self.mc_params[:, :, i].T
+            # without MC: the one results frame
+            return self.mc_frames[0][p].to_numpy()
 
         if param is None:
             # return all fitted parameters if param argument is not given
@@ -805,6 +815,7 @@ class TracerModel:
                 tracer_obs_matrix,
                 fixed_regressor_cubedict,
                 mc_factor_draws,
+                tqdm_bar,
             )
 
         # otherwise just fit the data once, if no MC procedure is requested
@@ -868,6 +879,7 @@ class TracerModel:
         tracer_obs_matrix: np.ndarray,
         fixed_regressor_cubedict: dict,
         mc_factor_draws: dict,
+        show_progress: bool = True,
     ) -> FitDataFrameResult:
         """
         The Monte Carlo fits of fit_dataframe, all draws of all samples in one
@@ -904,17 +916,30 @@ class TracerModel:
             mod = np.column_stack([model(tr, **kwargs) for tr in tracers])
             return (mod - obs[idx]) / measured[idx]
 
-        result = lmdif(residuals, p0, lower, upper)
+        # All the fits run in one call, so their progress cannot be counted. Instead, a
+        # ticker in a background thread shows that they are still running (see _tick).
+        stop = threading.Event()
+        ticker = threading.Thread(
+            target=_tick, args=(stop, "Monte Carlo fitting"), daemon=True
+        )
+        if show_progress:
+            ticker.start()
+        try:
+            result = lmdif(residuals, p0, lower, upper)
+        finally:
+            stop.set()
+            if show_progress:
+                ticker.join()
 
         # fits where the model was not finite give NaN (as ValueErrors and
         # OverflowErrors do in a fit with lmfit)
         failed = result.info < 0
         params = np.where(failed[:, None], np.nan, result.p)
-        for k in range(nmc):
-            out_dfs.mc_frames[k].iloc[:, :] = params[k * n_samples : (k + 1) * n_samples]
+        # problem i = k * n_samples + j is draw k of sample j
+        out_dfs.mc_params = params.reshape(nmc, n_samples, len(names))
 
         # the record of every fit: what went in, and what came out
-        sample_index = out_dfs.mc_frames[0].index
+        sample_index = out_dfs.index
         groups = {
             "drawn": {t: obs[:, i] for i, t in enumerate(tracers)} | fixed,
             "mc": factors,
