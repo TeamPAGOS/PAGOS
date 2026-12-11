@@ -6,9 +6,11 @@ This package is designed with a number of "numerical safeguards". Quantities use
 from pagos import pQ
 mySpeed = pQ(11.2, 'm/s')
 print(mySpeed)
-# -> 11.2000 meter / second
+# -> 11.2 meter / second
+print(mySpeed.to("km/hr"))
+# -> 40.32 kilometer / hour
 ```
-`pQ` is a shortcut to create a `PAGOSQuantity` object, which stores value and unit data, just as Pint `Quantity`s, but with optimisations for PAGOS.
+`pQ` is a shortcut to create a `PAGOSQuantity` object, which stores value and unit data, just as Pint `Quantity`s, but with some editions for PAGOS.
 
 ## Water property calculations
 The properties of seawater and various gases can be calculated with the `water` and `gas` modules. For example, calculating the density of water at a given temperature and salinity:
@@ -24,15 +26,16 @@ myDensity2 = pwater.calc_dens(10, 30) # <- default units of degC and permille as
 
 print(myDensity1)
 print(myDensity2)
-# -> 1023.05112 kilogram / meter ** 3
-# -> 1023.05112 kilogram / meter ** 3
+# -> 1023.0511189339445 kilogram / meter ** 3
+# -> 1023.0511189339445 kilogram / meter ** 3
 ```
-We can see that the water property function have default, assumed units for any given float arguments. You can see these by accessing the `default_units_in` and `units_out` methods:
+We can see that the water property function has default, assumed units for any given float arguments. You can see these by accessing the `default_units_in` and `units_out` methods:
 
 ```py
 print(pwater.calc_dens.default_units_in)
-# -> {'T': 'degC', 'S': 'permille'}
+# -> {'T': <Unit('degree_Celsius')>, 'S': <Unit('permille')>}
 print(pwater.calc_dens.units_in)
+# -> kilogram / meter ** 3
 ```
 or in the docstrings of the respective functions: 
 ```
@@ -60,8 +63,7 @@ mySal2 = pQ(3, 'percent')
 myDensity3 = pwater.calc_dens(myTemp2, mySal2)
 
 print(myDensity3)
-# -> 1023.05112 kilogram / meter ** 3
-
+# -> 1023.0511189339445 kilogram / meter ** 3
 ```
 
 Other properties available to be calculated for water are vapour pressure over the water and kinematic viscosity of the water, given temperature and salinity:
@@ -70,34 +72,32 @@ myVapourPres = pwater.calc_vappres(myTemp1)
 myKinVisc = pwater.calc_kinvisc(myTemp1, mySal1)
 print(myVapourPres)
 print(myKinVisc)
-# -> 12.2723706 millibar
-# -> 1.35162181e-06 meter ** 2 / second
+# -> 12.272370555643239 millibar
+# -> 1.3516218130144556e-06 meter ** 2 / second
 ```
 ## Gas property calculations 
 Much like the bulk water properties, properties of gases dissolved in water can also be calculated. These are dependent on the species of gas we are interested in:
 ```py
-from pagos.gas import Ar, SF6
+from pagos.gas import calc_Sc
 
 # Schmidt number of Ar at T = 10 degC, S = 20 permille
-print(Ar.calc_Sc(10, 20))
-# ->
+print(calc_Sc("Ar", 10, 20))
+# -> 736.0349109865415 dimensionless
 # Same calculation for SF6
-print(SF6.calc_Sc(pQ(283.15, 'K'), 20))
+print(calc_Sc("SF6", pQ(283.15, 'K'), 20))
+# -> 1905.2510106382979 dimensionless
 ```
-In the above example, `Ar` and `SF6` are built-in instances of the `Gas` object. `Gas` exposes methods, such as `calc_Sc`, associated with gas-dependent calculations. Like the functions from `water`, these methods have default units in and out, which can be similarly accessed (see [previous section](#water-property-calculations)).
+Like the functions from `water`, these functions have default units in and out, which can be similarly accessed (see [previous section](#water-property-calculations)).
 
-The methods and properties of `Gas` can be accessed from outside:
+There are also property-getters for gases, e.g. for molar volume or abundance:
 ```py
-from pagos.gas import Ar, calc_Sc, calc_Ceq, abn, molvol
-# Schmidt number (method)
-assert Ar.calc_Sc(10, 20) == calc_Sc(Ar, 10, 20)
-# Equilibrium concentration (method)
-# Note: name of gas as string works in external function
-assert Ar.calc_Ceq(10, 20, 1) == calc_Ceq('Ar', 10, 20, 1)
+from pagos.gas import abn, molvol
 # Atmospheric abundance (property)
-assert Ar.abundance == abn(Ar)
+print(abn("Ar"))
+# -> 0.00934 mole_Ar / mole
 # Molar volume (property)
-assert Ar.molar_volume == molvol(Ar)
+print(molvol("He"))
+# -> 22425.8703182828 cubic_centimeter_STP_He / mole_He
 ```
 
 
@@ -112,7 +112,6 @@ $$
 where $A$ is in the units of $C^\mathrm{eq}_\mathrm{gas}$ and $z$ is the atmospheric abundance of the gas. We could implement it very simply like this:
 ```py
 from pagos.gas import calc_Ceq, abn
-from pagos.modelling import TracerModel#
 
 def ua_func(gas, T, S, p, A):
     Ceq = calc_Ceq(gas, T, S, p) # -> mol_gas / kg
@@ -132,8 +131,12 @@ The first argument is the our model's function, the second are the units in that
 
 The function that the `TracerModel` was constructed with can be accessed with `run` and the argument structure of the supplied function:
 ```
->>> uaModel.run('Ar', 10, 0, 1, 1e-5)
-<PAGOSQuantity(1.74364437e-05, 'mole_Ar / kilogram')>
+runresult1 = uaModel.run('Ar', 10, 0, 1, 1e-5)
+print(runresult1)
+# -> 1.7436443721141106e-05 mole_Ar / kilogram
+runresult2 = uaModel.run('Kr', 34, 29, 0.95, 3e-3)
+print(runresult2)
+# -> 5.239043205541309e-09 mole_Kr / kilogram
 ```
 ### Fitting models
 To fit the created `TracerModel`, we need to supply it with data. For now, let us imagine we have one sample in which we measured the following noble gas concentrations, salinity and atmospheric pressure:
@@ -162,6 +165,16 @@ fit = uaModel.fit(fixed_regressors=fixed,
                   tracers=noblegases,
                   obs_tr=obs_NGs, 
                   obs_tr_errs=err_NGs)
+# Fit summary: ua_func, fitted T, A
+# Fit succeeded. (10 model evaluations)
+# red. χ² = 0.57 (3 degrees of freedom)
+
+# Results (value ± standard error):
+#   T [°C]      10.14 ± 0.17
+#   A [mol/kg]  (2.049 ± 0.032)e-4
+
+# Correlation between fitted parameters (from the covariance matrix):
+#   T - A: 0.38
 ```
 The result is a `MinimizerResult` object from [LMFIT](https://lmfit.github.io/lmfit-py/). The fitted values can be accessed via the `params` attribute, and can be nicely displayed thus:
 ```
@@ -173,7 +186,7 @@ T        10.14  -inf   inf    0.1271    True    None          None
 p            1  -inf   inf         0   False    None          None
 ```
 
-### Fitting models to `DataFrame`
+### Fitting models to a `DataFrame`
 Normally, you will have more than just one sample to fit, usually in the form of a table. `TracerModel`s can read [pandas](https://pandas.pydata.org/) `DataFrame` objects and fit all the rows using the `fit_dataframe` method.
 Let's say we have the following data:
 
@@ -181,12 +194,12 @@ Let's say we have the following data:
 >>> import pandas as pd
 >>> measdata = pd.read_csv('path/to/data/table')
 >>> measdata.head()
-         He   He err       Ne   Ne err ...       Xe   Xe err      S     p
-0  3.67e-09 2.31e-10 1.41e-08 1.65e-09 ... 5.08e-10 9.97e-11  20.00  1.02
-1  2.93e-09 2.38e-11 1.16e-08 8.04e-11 ... 5.09e-10 5.65e-12   6.54  1.00
-2  3.59e-09 2.98e-11 1.42e-08 2.82e-10 ... 6.23e-10 1.22e-11   2.34  0.97
-3  2.28e-09 3.21e-11 9.51e-09 1.73e-10 ... 5.61e-10 5.43e-12  13.69  0.99
-4  2.78e-09 5.33e-11 1.12e-08 1.28e-10 ... 5.25e-10 2.87e-12  10.11  1.01
+             He        He err            Ne  ...            Xe        Xe err          S            p
+0  1.863997e-09  3.710957e-11  7.311210e-09  ...  2.944933e-10  2.435486e-12  28.948283  1024.466872
+1  3.344264e-09  2.736648e-11  1.268815e-08  ...  3.607841e-10  3.178305e-12  16.287310  1011.725550
+2  1.766418e-09  1.873770e-11  7.389668e-09  ...  4.305300e-10  4.705975e-12  33.624105  1011.753259
+3  1.941886e-09  1.243303e-11  7.618346e-09  ...  2.882416e-10  1.587661e-12  32.784463   992.085855
+4  1.757737e-09  3.080808e-11  7.280348e-09  ...  3.985973e-10  2.320222e-12  31.509290   989.647190
 ```
 
 To fit all these samples (rows) with one command, we can use `fit_dataframe`, with much the same structure as `fit`:
@@ -203,16 +216,82 @@ This produces the following output:
 ```
 FIT WARNING: No columns found for the unit on He, Ne, Ar, Kr and Xe, assuming the default units of the function return (mol_g/kg).
 FIT WARNING: No columns found for the unit of S and p, assuming the default units in for the function (permille and atm).
-100%|████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 20/20
+100%|████████████████████████████| 8/8
+Fit summary: ua_func, fitted T, A
+8 samples: 8 fits succeeded, 0 failed
+
+Results per sample (value ± standard error):
+              T [°C]          A [mol/kg] red. χ² (3 dof)
+sample                                                  
+0       27.17 ± 0.30    (2.32 ± 0.51)e-5            0.00
+1       24.48 ± 0.29  (2.896 ± 0.043)e-4            0.95
+2       12.06 ± 0.25      (5.1 ± 2.6)e-6            0.00
+3       26.00 ± 0.21    (5.46 ± 0.22)e-5            0.77
+4       14.31 ± 0.17      (9.7 ± 2.1)e-6            0.01
+5       19.95 ± 0.36  (1.934 ± 0.049)e-4            2.59
+6       22.36 ± 0.30    (2.23 ± 0.46)e-5            0.03
+7       13.76 ± 0.36  (4.149 ± 0.038)e-4            0.71
+
+Correlation between fitted parameters (from the covariance matrix), median over samples (min to max):
+  T - A: 0.35 (0.22 to 0.45)
 ```
-The warnings explain that the user did not explicitly give unit information in the columns of the DataFrame, but PAGOS will attempt to infer them from the `TracerModel` being fitted. The result of the fit is itself a `DataFrame`:
+The warnings explain that the user did not explicitly give unit information in the columns of the DataFrame, but PAGOS will attempt to infer them from the `TracerModel` being fitted. The fitted values and their standard errors are returned as a `DataFrame` by `get_results()`:
 ```
->>> fitdf.head()
+>>> fitdf.get_results()
            T     T err         A     A err
-0   13.00937  0.136169  0.000335  0.000002
-1  14.331123       0.0  0.000176       0.0
-2   8.758895       0.0  0.000297       0.0
-3   8.799489       0.0  0.000062       0.0
-4  12.621208       0.0  0.000149       0.0
+0  27.167445  0.297513  0.000023  0.000005
+1  24.477646  0.286314  0.000290  0.000004
+2  12.055400  0.250213  0.000005  0.000003
+3  25.997234  0.209845  0.000055  0.000002
+4  14.307324  0.168333  0.000010  0.000002
+5  19.949035  0.363013  0.000193  0.000005
+6  22.358775  0.298847  0.000022  0.000005
+7  13.760621  0.360020  0.000415  0.000004
 ```
-In this case, the example data was generated exactly from the UA model, and the first sample's data was then artificially edited - this is why the error is extremely small for samples 1-4, but more realistic for sample 0. 
+In this case, the example data was generated from a slightly different model, so the results here will not be exactly right. But nevertheless the model does quite well and the uncertainties look nominally small.
+
+We may want to check if this is actually correct by running a Monte Carlo analysis. This way, we brute-force calculating the errors properly:
+```py
+fitdf_mc = uaModel.fit_dataframe(data=measdata,
+                                 regressors_to_fit=init_guesses, 
+                                 tracers=noblegases,
+                                 nmc=10000)
+```
+With the new `nmc` argument, we specify that we want to run an MC simulation 10000 times. The result looks like this:
+```
+FIT WARNING: No columns found for the unit on He, Ne, Ar, Kr and Xe, assuming the default units of the function return (mol_gas/kg).
+FIT WARNING: No columns found for the unit of S, assuming the default units in for the function (‰).
+MC WARNING: No columns found for the error on S and p, setting all such errors to zero.
+Monte Carlo fit summary: ua_func, fitted T, A
+8 samples x 10000 draws = 80000 fits: 80000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
+
+Results per sample (mean ± standard deviation of the draws):
+              T [°C]          A [mol/kg]
+sample                                  
+0       27.16 ± 0.34    (2.30 ± 0.52)e-5
+1       24.45 ± 0.29  (2.902 ± 0.044)e-4
+2       12.06 ± 0.27      (5.1 ± 2.7)e-6
+3       25.64 ± 0.33    (5.58 ± 0.30)e-5
+4       14.28 ± 0.22      (9.4 ± 3.7)e-6
+5       20.41 ± 0.42  (1.929 ± 0.049)e-4
+6       22.32 ± 0.33    (2.20 ± 0.51)e-5
+7       13.90 ± 0.38  (4.156 ± 0.041)e-4
+
+Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
+  T - A: 0.35 (0.14 to 0.42)
+
+Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
+                                  T                      A
+  He (drawn)    0.03 (0.02 to 0.15)    0.58 (0.18 to 0.93)
+  Ne (drawn)    0.01 (0.00 to 0.03)    0.32 (0.06 to 0.76)
+  Ar (drawn)    0.12 (0.03 to 0.36)    0.00 (0.00 to 0.04)
+  Kr (drawn)    0.38 (0.27 to 0.49)    0.00 (0.00 to 0.01)
+  Xe (drawn)    0.36 (0.12 to 0.67)    0.02 (0.01 to 0.15)
+```
+We can see directly that the error estimates provided by the single fit were not at all bad! For a more visual representation, we can plot the results for a single sample:
+```py
+from matplotlib import pyplot as plt
+fig = fitdf_mc.plot_correlations(sample=0)
+plt.show()
+```
+![Example Correlation Plot](/docs/img/Example%20Correlation%20Plot%20UA.png)
