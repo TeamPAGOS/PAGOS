@@ -598,6 +598,16 @@ def rewrite_function(
     # The tree is compiled directly (not unparsed into text) with the line numbers of
     # the original file, so that an error while it runs points to the user's code.
     ast.increment_lineno(_ast, func.__code__.co_firstlineno - 1)
+    # The columns are shifted back by the indent that dedent removed before parsing
+    # (functions defined inside other functions or classes), for the same reason.
+    source = inspect.getsource(func)
+    indent = len(source.splitlines()[0]) - len(dedent(source).splitlines()[0])
+    if indent:
+        for node in ast.walk(_ast):
+            if hasattr(node, "col_offset"):
+                node.col_offset += indent
+                if node.end_col_offset is not None:
+                    node.end_col_offset += indent
     defined = {}
     exec(
         compile(_ast, func.__code__.co_filename, "exec"),
