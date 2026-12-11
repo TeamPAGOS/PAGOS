@@ -402,14 +402,43 @@ class FitDataFrameResult:
                     ax.axis("off")
                     continue
                 x = fitted[px].to_numpy()
+                xran = np.linspace(x.min(), x.max(), 100)
                 if i == j:
-                    ax.hist(x, bins=bins, color=blue)
+                    ax.hist(x, bins=bins, color=blue, density=True)
                     ax.axvline(x.mean(), color=red, lw=1)
+                    # gaussian curve using the data's mean and variance
+                    ax.plot(
+                        xran,
+                        np.sqrt(1 / 2 / np.pi / x.std() ** 2)
+                        * np.exp(-((xran - x.mean()) ** 2) / 2 / x.std() ** 2),
+                        color=red,
+                    )
+
                     ax.set_title(px, fontsize=fontsize)
                     ax.set_yticks([])
                     ax.spines[["top", "right", "left"]].set_visible(False)
                 else:
-                    ax.hist2d(x, fitted[py].to_numpy(), bins=bins, cmap=cmap, cmin=1)
+                    y = fitted[py].to_numpy()
+                    ax.hist2d(x, y, bins=bins, cmap=cmap, cmin=1)
+                    # nσ ellipses of the 2D gaussian with the draws' means and covariance
+                    cinv = np.linalg.inv(np.cov(x, y, bias=True))
+                    X, Y = np.meshgrid(xran, np.linspace(y.min(), y.max(), 100))
+                    dX, dY = X - x.mean(), Y - y.mean()
+                    d2 = (
+                        cinv[0, 0] * dX**2
+                        + 2 * cinv[0, 1] * dX * dY
+                        + cinv[1, 1] * dY**2
+                    )
+                    # 1σ, 2σ, 3σ: d = 1, 2, 3
+                    ax.contour(
+                        X,
+                        Y,
+                        d2,
+                        levels=[1, 4, 9],
+                        colors=red,
+                        linewidths=1,
+                        linestyles=["solid", "dashed", "dotted"],
+                    )
                     # the means, as the lines on the diagonal
                     # (drawn over the ρ label, which could otherwise hide it)
                     ax.plot(
