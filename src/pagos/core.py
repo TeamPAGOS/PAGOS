@@ -366,8 +366,12 @@ def repeated_nodes(func: Callable, fdef: ast.FunctionDef) -> dict:
             parts = loop.body  # not loop.iter, which is evaluated once
         elif isinstance(loop, ast.While):
             parts = [loop.test, *loop.body]
-        elif isinstance(loop, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
-            results = [loop.key, loop.value] if isinstance(loop, ast.DictComp) else [loop.elt]
+        elif isinstance(
+            loop, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+        ):
+            results = (
+                [loop.key, loop.value] if isinstance(loop, ast.DictComp) else [loop.elt]
+            )
             # everything but the first iterable, which is evaluated once
             parts = results + [
                 part
@@ -376,7 +380,11 @@ def repeated_nodes(func: Callable, fdef: ast.FunctionDef) -> dict:
             ]
         else:
             continue
-        kind = "loop" if isinstance(loop, (ast.For, ast.AsyncFor, ast.While)) else "comprehension"
+        kind = (
+            "loop"
+            if isinstance(loop, (ast.For, ast.AsyncFor, ast.While))
+            else "comprehension"
+        )
         line = func.__code__.co_firstlineno + loop.lineno - 1
         for part in parts:
             for node in ast.walk(part):
@@ -390,7 +398,9 @@ def abbreviate(text: str, length: int = 3) -> str:
     return text if len(text) <= length else text[:length] + "..."
 
 
-def called_with_mc_sites(node: ast.Call, func: Callable, namespace: dict, local_names: set):
+def called_with_mc_sites(
+    node: ast.Call, func: Callable, namespace: dict, local_names: set
+):
     """If `node` calls a function that has Monte Carlo sources (a @unit_aware
     function, or its .fast), returns its fast version, which holds them; else None.
 
@@ -432,7 +442,9 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
     namespace = func.__globals__ | inspect.getclosurevars(func).nonlocals
     fdef = source_ast.body[0]
     local_names = {a.arg for a in ast.walk(fdef.args) if isinstance(a, ast.arg)} | {
-        n.id for n in ast.walk(fdef) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+        n.id
+        for n in ast.walk(fdef)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
     }
 
     # everything inside fixmc(r)(...) is blocked
@@ -452,7 +464,9 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
             continue
         if is_mc_call(node, namespace):
             entries.append((node, None))
-        elif (callee := called_with_mc_sites(node, func, namespace, local_names)) is not None:
+        elif (
+            callee := called_with_mc_sites(node, func, namespace, local_names)
+        ) is not None:
             entries.append((node, callee))
     entries.sort(key=lambda entry: (entry[0].lineno, entry[0].col_offset))
 
@@ -485,7 +499,9 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
                 f"{ast.unparse(node.func)}({abbreviate(ast.unparse(node.args[0]))}) on line {line}"
             )
             if id(node) in repeated:
-                sites.shared[name] = f"one factor for all passes of {repeated[id(node)]}"
+                sites.shared[name] = (
+                    f"one factor for all passes of {repeated[id(node)]}"
+                )
         else:
             sites.calls[position] = {}
             # e.g. g(...) on line 14
@@ -498,7 +514,9 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
                     f"{callee.mc_descriptions[callee_name]} ← {where}"
                 )
                 if id(node) in repeated:
-                    sites.shared[name] = f"one factor for all passes of {repeated[id(node)]}"
+                    sites.shared[name] = (
+                        f"one factor for all passes of {repeated[id(node)]}"
+                    )
                 elif callee_name in callee.mc_shared:
                     sites.shared[name] = callee.mc_shared[callee_name]
     return sites
@@ -652,7 +670,13 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
                 gas = kwargs["gas"] if "gas" in kwargs else args[gas_position]
                 if gas not in specialised:
                     specialised[gas] = rewrite_function(
-                        func, source_ast, gas, input_units, output_units, mc_sites, debug
+                        func,
+                        source_ast,
+                        gas,
+                        input_units,
+                        output_units,
+                        mc_sites,
+                        debug,
                     )
                 return specialised[gas](*args, **kwargs)
 
@@ -713,8 +737,6 @@ def units_of_temperature_sum(
     b = ureg.Quantity(1, ub)
     result = a + b if isinstance(op, ast.Add) else a - b
     return result.units
-
-
 
 
 class RemoveAnnotations(ast.NodeTransformer):
@@ -849,6 +871,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             return node
 
         node_units = node.units
+
+        # as PAGOSQuantity.to(): generic target units (e.g. ccSTP_g) take the gas of
+        # the units being converted from (e.g. mol_He -> ccSTP_He)
+        if node_units.gas not in (None, "multiple"):
+            to_units = specialise_units(to_units, node_units.gas)
 
         from_units_container: UnitsContainer = node_units._units
         to_units_container: UnitsContainer = to_units._units
@@ -1236,7 +1263,9 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             product = ast.BinOp(left=node.args[0], op=ast.Mult(), right=factor)
             for new_node in (factor, factor.ctx, product, product.op):
                 new_node.units = UNASSIGNED
-            return self.visit(ast.fix_missing_locations(ast.copy_location(product, node)))
+            return self.visit(
+                ast.fix_missing_locations(ast.copy_location(product, node))
+            )
 
         # A quantity written with literals, e.g. pQ(1e-6, f"mol_{gas}/kg"), has
         # exactly one value: inline it like a static global
