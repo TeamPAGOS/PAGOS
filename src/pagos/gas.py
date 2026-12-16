@@ -399,16 +399,21 @@ def calc_dCeq_dS(
     # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
     e_w = calc_vappres(T).to("atm")
     # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
-    Cstar = calc_Cstar(gas, T, S, ab)
     dCstar_dS = calc_dCstar_dS(gas, T, S, ab)
     pref = (p - e_w) / (PAT - e_w)
 
     return pref * dCstar_dS
 
 
-if __name__ == "__main__":
-    # the He version of the function is only rewritten on the first call with "He"
-    print(__calc_Cstar_J19("He", 1, 2))
-
-    he_version = __calc_Cstar_J19.fast.specialised["He"]
-    print(ast.unparse(he_version.ast))
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg/atm",
+)
+def calc_dCeq_dp(
+    gas, T: float, S: float, p: float, ab: float | str = "default"
+) -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
+    return Cstar / (PAT - e_w)
