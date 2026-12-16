@@ -13,6 +13,7 @@ from pagos.constants import (
     SHARQAWY_10_COEFFS,
 )
 from pagos.core import unit_aware, unit_lookup
+from pagos.units import pQ
 
 
 @unit_lookup(
@@ -70,6 +71,7 @@ def calc_dens(T: float, S: float) -> float:
         float: Calculated density
     """
 
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = get_G82_coeffs()
     rho0 = a0 + a1 * T + a2 * T**2 + a3 * T**3 + a4 * T**4 + a5 * T**5
 
@@ -96,6 +98,7 @@ def calc_vappres(T: float) -> float:
     Returns:
         float: Calculated water vapour pressure
     """
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     p0, c = DYCK_PESCHKE_95_COEFFS["p0"], DYCK_PESCHKE_95_COEFFS["c"]
     pv = p0 * 10 ** ((7.567 * T) / (T + c))
     return pv
@@ -119,12 +122,15 @@ def calc_kinvisc(T: float, S: float) -> float:
     m0, m1, m2, m3, a1, a2, b1, b2 = get_S10_coeffs()
     # Density of the water
     rho = calc_dens(T, S)  # kg/m3
+    # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint). A new name, not T = ...:
+    # the rewriter gives a name one set of units, so T in calc_dens(T, S) would change
+    dT = T - pQ(0, "degC")
     # Adapt salinity to reference composition salinity (Sharqawy 2010)
     S_R = 1.00472 * S
     # Viscosity calculated following Sharqawy 2010
-    mu_fw = m0 + m1 / (m2 * (T + m3) ** 2 - 91.296)  # would need ITS-90 as temperature
-    A = 1.541 + a1 * T - a2 * T**2
-    B = 7.974 - b1 * T + b2 * T**2
+    mu_fw = m0 + m1 / (m2 * (dT + m3) ** 2 - 91.296)  # would need ITS-90 as temperature
+    A = 1.541 + a1 * dT - a2 * dT**2
+    B = 7.974 - b1 * dT + b2 * dT**2
     # saltwater dynamic viscosity
     mu_sw = mu_fw * (1 + A * S_R + B * S_R**2)  # kg/m/s
     # saltwater kinematic viscosity
@@ -147,6 +153,7 @@ def calc_dens_Tderiv(T: float, S: float) -> float:
     Returns:
         PAGOSQuantity: Calculated dρ/dT
     """
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = get_G82_coeffs()
     drhodT = (
         a1
@@ -175,6 +182,7 @@ def calc_dens_Sderiv(T: float, S: float) -> float:
     Returns:
         PAGOSQuantity: Calculated dρ/dS
     """
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     a0, a1, a2, a3, a4, a5, b0, b1, b2, b3, b4, c0, c1, c2, d0 = get_G82_coeffs()
     drhodS = (
         b0
@@ -203,6 +211,7 @@ def calc_vappres_Tderiv(T: float) -> float:
         float: Calculated de/dT
     """
 
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     p0, c = DYCK_PESCHKE_95_COEFFS["p0"], DYCK_PESCHKE_95_COEFFS["c"]
     pv = p0 * 10 ** ((7.567 * T) / (T + c))
     dpv_dT = 17.423661398685947 * pv * c / (T + c) ** 2

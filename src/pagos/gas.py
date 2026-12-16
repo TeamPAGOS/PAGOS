@@ -101,6 +101,7 @@ def __calc_Sc_W92(
     S: float,
 ) -> float:
     # Wanninkhof 1992 method
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     # salt factor for if the water is salty or not. Threshold is low, therefore this method is only recommended
     # for waters with salinity approx. equal to 34 g/kg.
     if S > 0.005:  # (> 5 permille)

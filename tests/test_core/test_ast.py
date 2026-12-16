@@ -5,6 +5,7 @@ from ast import parse
 
 import numpy as np
 from pagos.exceptions import PAGOSUnitError
+import pint
 import pytest
 from pytest import approx, raises
 
@@ -307,14 +308,53 @@ def test_AST_converts_temperatures_with_their_offset(units_in, units_out):
     assert same_temperature.fast(3) == approx(expected)
 
 
-def test_AST_converts_offset_units_in_compound_units_by_their_scale():
-    @unit_aware({"r": "degC/s"}, "degF/min")
+def test_AST_refuses_offset_units_in_compound_units():
     def same_rate(r):
         return r
 
-    # a rate of change is a difference per time, without an offset:
-    # 1 degC/s = 1.8 degF/s = 108 degF/min
-    assert same_rate.fast(1) == approx(108)
+    # as in Pint, degC/s cannot be converted (offset unit in a compound unit):
+    # a rate should be written in delta_degC/s
+    with pytest.raises(PAGOSUnitError):
+        unit_aware({"r": "degC/s"}, "degF/min")(same_rate)
+
+
+A_PER_K = pQ(1, "kg/m^3/K")
+
+
+def a_times_T(T):
+    return A_PER_K * T
+
+
+def two_times_T(T):
+    return 2 * T
+
+
+def T_over_a(T):
+    return T / A_PER_K
+
+
+def T_squared(T):
+    return T**2
+
+
+@pytest.mark.parametrize("func", [a_times_T, two_times_T, T_over_a, T_squared])
+def test_AST_refuses_offset_units_in_multiplication_as_pint(func):
+    # as in Pint, a temperature with an offset (degC) cannot be multiplied, divided
+    # or raised to a power: it must first be made a difference, e.g. T - 0 degC
+    with pytest.raises(pint.OffsetUnitCalculusError):
+        func(pQ(20, "degC"))
+    with pytest.raises(pint.OffsetUnitCalculusError):
+        unit_aware({"T": "degC"}, None)(func).fast(20)
+
+
+def test_AST_allows_offset_units_made_differences():
+    @unit_aware({"T": "degC"}, "kg/m^3*K")
+    def density_term(T):
+        T = T - pQ(0, "degC")
+        return pQ(1, "kg/m^3/K") * T**2
+
+    # 20 degC - 0 degC = 20 delta_degC; (20 K)^2 * 1 kg/m^3/K = 400 kg/m^3 * K
+    assert density_term.fast(20) == approx(400)
 
 
 def test_AST_with_zero_and_offset_units():

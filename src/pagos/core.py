@@ -609,6 +609,19 @@ def rewrite_function(
             break
         c += 1
 
+    # With the units final, refuse what Pint refuses (e.g. degC * kg/m^3/K)
+    for node in ast.walk(_ast):
+        if isinstance(node, ast.BinOp):
+            try:
+                check_offset_calculus(node)
+            except pint.OffsetUnitCalculusError as error:
+                line = func.__code__.co_firstlineno + node.lineno - 1
+                error.add_note(
+                    f"--- offense found when attempting {ast.unparse(node)}\n"
+                    f'  in {func.__name__}, "{func.__code__.co_filename}", line {line}'
+                )
+                raise error.with_traceback(None) from None
+
     # Define the rewritten function. It uses the original function's module globals,
     # so it sees the same constants and functions as the original. It is defined into
     # a separate dictionary, so that it does not overwrite anything in the module
@@ -707,12 +720,17 @@ def is_0_or_nan_literal(node: ast.AST) -> bool:
 
     As in Pint, a bare zero or NaN is valid in any units: it simply takes the units
     of whatever it is combined with (in `T + 0`, the 0 is 0 degC if T is in degC).
+    A zero that has units of its own, e.g. pQ(0, "degC") once inlined, is not bare:
+    it keeps its units (T - pQ(0, "degC") is in delta_degC, as in Pint).
     """
     if not (
         isinstance(node, ast.Constant)
         and isinstance(node.value, Real)
         and not isinstance(node.value, bool)
     ):
+        return False
+    units = getattr(node, "units", UNASSIGNED)
+    if units is not UNASSIGNED and units != ureg.Unit("dimensionless"):
         return False
     return node.value == 0 or math.isnan(node.value)
 
@@ -726,9 +744,8 @@ def units_of_temperature_sum(
     Raises Pint's OffsetUnitCalculusError where Pint finds the operation ambiguous,
     e.g. degC + degC or K + degC.
 
-    Anything else gives u_a: compound units (e.g. the degC * kg/m^3/K of a term of a
-    polynomial in T) are summed by their scale, as differences, where Pint would
-    refuse them.
+    Anything else gives u_a. (Compound units with an offset, e.g. degC * kg/m^3/K,
+    never reach a sum in a finished rewrite: see check_offset_calculus.)
     """
     temperature = ureg.Unit("K").dimensionality
     if ua.dimensionality != temperature or ub.dimensionality != temperature:
@@ -737,6 +754,53 @@ def units_of_temperature_sum(
     b = ureg.Quantity(1, ub)
     result = a + b if isinstance(op, ast.Add) else a - b
     return result.units
+
+
+def difference_units(u: pint.Unit) -> pint.Unit:
+    """The units of a difference of two values in u, as Pint gives them: the delta
+    unit of a temperature with an offset (degC -> delta_degC), otherwise u itself
+    (K -> K, delta_degC -> delta_degC, kg -> kg).
+    """
+    return (ureg.Quantity(0, u) - ureg.Quantity(0, u)).units
+
+
+def is_temperature_difference(u: pint.Unit) -> bool:
+    """Whether u is a delta unit of temperature, e.g. delta_degC. K is not: as in
+    Pint, a value in K is an absolute temperature (3 degC - 2 K = 274.15 delta_degC).
+    """
+    return u.dimensionality == ureg.Unit("K").dimensionality and str(u).startswith(
+        "delta_"
+    )
+
+
+def check_offset_calculus(node: ast.BinOp):
+    """Raises Pint's OffsetUnitCalculusError if Pint would refuse this a * b, a / b
+    or a ** b with the units of a and b, e.g. degC * kg/m^3/K, 2 * degC or degC ** 2.
+
+    The rewritten function must refuse exactly what Pint refuses, so that a function
+    behaves the same with and without @unit_aware. This is checked once the units of
+    every node are final (see rewrite_function): while they are being worked out, a
+    variable may still have the units of an earlier assignment.
+    """
+    if not isinstance(node.op, (ast.Mult, ast.Div, ast.FloorDiv, ast.Pow)):
+        return
+    if getattr(node, "is_offset_conversion", False):
+        # the scaling in PAGOS's own degC -> K conversion, T * cfactor + offset (see
+        # convert_node_units): Pint's .to() is allowed this, and so is PAGOS
+        return
+    ua, ub = node.left.units, node.right.units
+    if not (hasattr(ua, "dimensionality") and hasattr(ub, "dimensionality")):
+        return  # units not known (yet) or ignored (None), or several (e.g. a tuple)
+    a = ureg.Quantity(1, ua)
+    if isinstance(node.op, ast.Pow):
+        if a.dimensionless:
+            return
+        # the exponent of a base with units is a constant (see visit_BinOp)
+        a ** eval(ast.unparse(node.right))
+    elif isinstance(node.op, ast.Mult):
+        a * ureg.Quantity(1, ub)
+    else:
+        a / ureg.Quantity(1, ub)
 
 
 class RemoveAnnotations(ast.NodeTransformer):
@@ -886,11 +950,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         # Units with an offset (e.g. degC -> K, degC -> degF) are converted as
         # x * cfactor + offset. Pint refuses offset units within compound units
-        # (degC/s): those are converted by the scale factor alone, as differences.
+        # (degC/s -> degF/min), and so does PAGOS.
         try:
             offset = ureg.convert(0, node_units, to_units)
         except pint.DimensionalityError:
-            offset = 0
+            raise PAGOSUnitError(node_units, to_units, node=node)
         if offset != 0:
             scaled = node
             if cfactor != 1:
@@ -899,6 +963,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 scaled = ast.BinOp(left=node, op=ast.Mult(), right=scale_node)
                 scaled.op.units = UNASSIGNED
                 scaled.units = to_units
+                scaled.is_offset_conversion = True
                 scaled.parent = node.parent
                 scale_node.parent = scaled
                 node.parent = scaled
@@ -1577,13 +1642,26 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                     if not is_0_or_nan_literal(node.right):
                         ur = units_of_temperature_sum(ua, ub, node.op)
                     if ur == ub and ur != ua:
-                        # a +- b:    a to u_b -> u_b    (e.g. delta_degC + degC)
-                        conv_left_node = self.convert_node_units(node.left, ub)
+                        # a +- b:    a to u_b -> u_b    (e.g. delta_degC + degC:
+                        # a difference is converted to the delta of u_b, as in Pint)
+                        to_units = (
+                            difference_units(ub)
+                            if is_temperature_difference(ua)
+                            else ub
+                        )
+                        conv_left_node = self.convert_node_units(node.left, to_units)
                         ret_node = ast.BinOp(conv_left_node, node.op, node.right)
                     else:
                         # a +- b:    b to u_a -> u_r    (u_r is u_a, or for
-                        # differences of temperatures its delta, e.g. degC - degC)
-                        conv_right_node = self.convert_node_units(node.right, ua)
+                        # differences of temperatures its delta, e.g. degC - degC;
+                        # a difference b is converted to the delta of u_a, e.g.
+                        # degC + delta_degF)
+                        to_units = (
+                            difference_units(ua)
+                            if is_temperature_difference(ub)
+                            else ua
+                        )
+                        conv_right_node = self.convert_node_units(node.right, to_units)
                         ret_node = ast.BinOp(node.left, node.op, conv_right_node)
                     ret_node.units = ur
 
@@ -1613,11 +1691,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                         # This means we should be able to evaluate the RHS as an expression involving only constants
                         try:
                             expfactor = eval(ast.unparse(node.right))
-                            ret_node.units = ua**expfactor
                         except:
                             raise NameError(
                                 "Non-constant exponent of non-dimensionless base detected in function"
                             )
+                        ret_node.units = ua**expfactor
                 else:
                     raise NameError("Non-dimensionless exponent detected in function")
 

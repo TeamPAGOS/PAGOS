@@ -11,17 +11,34 @@ Should the value of `sum_temp` be:
 - (10 °C = 283.15 K) + (20 °C = 293.15 K) = 576.3 K = 303 °C?
 - Some other combination?
 
-The answer is ambiguous, so PAGOS must assume one. Namely, if offset-units like °C are involved in ambiguous arithmetic, it assumes that each offending unit is equivalent to a *difference* (°C -> Δ°C). PAGOS will warn the user as such:
+The answer is ambiguous, so PAGOS will raise an error:
 ```
 >>> sum_temp = pQ(10, 'degC') + pQ(20, 'degC')
-WARNING: While running your function, arithmetic involving non-multiplicative units came up:
-        10 °C + 20 °C.
-This is technically ambiguous, and PAGOS will replace the offending units with their delta-counterparts:
-        10 Δ°C + 20 Δ°C = 30 Δ°C.
-Please check that this is the intended behaviour of your function!
-To disable this warning, run: `set_warn_nonmult(False)` before your code.
+pint.errors.OffsetUnitCalculusError: Ambiguous operation with offset unit (degree_Celsius, degree_Celsius). See https://pint.readthedocs.io/en/stable/user/nonmult.html for guidance.
 ```
-As detailed by the error message, `pagos.core.set_warn_nonmult` can be used to disable these warnings.
+When incorporating temperature calculations into models, this needs to be kept in mind. As an example, look at the source code for `calc_vappres`:
+```python
+@unit_aware({"T": "degC"}, "mbar")
+def calc_vappres(T: float) -> float:
+    """Calculate water vapour pressure over seawater at given temperature, according to Dyck and Peschke 1995.
 
-!!!Note
-    Δ°C is basically the same as K, i.e. (x °C - y °C) := (x - y) Δ°C = (x - y) K.
+    ## Units
+        **default units in** — `T`:°C
+        **default units out** — mbar
+
+    Args:
+        T (float): Temperature
+
+    Returns:
+        float: Calculated water vapour pressure
+    """
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
+    p0, c = DYCK_PESCHKE_95_COEFFS["p0"], DYCK_PESCHKE_95_COEFFS["c"]
+    pv = p0 * 10 ** ((7.567 * T) / (T + c))
+    return pv
+```
+The Dycke and Peschke 1995 formula:
+$$
+p = p_0\cdot10^{\frac{7.567\cdot T}{T+c}}
+$$
+assumes that $T$ is the value of temperature in °C, but really the forumula's units don't make sense: $7.567\cdot T$ is ambiguous, as is its quotient with $T+c$. So either we can interpret $T$ as the dimensionless magnitude of the real temperature in celsius, or as Δ°C (difference in temperature from 283.15 K). We happen to have opted for the latter in the above example.
