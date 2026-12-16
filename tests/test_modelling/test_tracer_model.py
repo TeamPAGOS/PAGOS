@@ -180,6 +180,43 @@ def test_fit_dataframe_recovers_the_parameters():
     assert result.get_results("A") == approx(A_TRUE)
 
 
+def test_initial_guess_outside_the_bounds_raises():
+    obs = DATA.loc[1, TRACERS].to_numpy(dtype=float)
+    with raises(ValueError, match="initial guess is outside of fit bounds: T = 5"):
+        ua_model.fit(
+            fixed_regressors={"S": 20, "p": 1},
+            regressors_to_fit={"T": 5, "A": 5e-5},
+            tracers=TRACERS,
+            obs_tr=obs,
+            obs_tr_errs=obs * 0.01,
+            regr_to_fit_bounds={"T": (8, 30)},
+        )
+    # with and without MC; the guess is compared in the model's default units
+    for nmc in [0, 10]:
+        with raises(ValueError, match="initial guess is outside of fit bounds: A = 0.01"):
+            ua_model.fit_dataframe(
+                DATA,
+                TRACERS,
+                {"T": 10, "A": pQ(10, "mmol/kg")},
+                regr_to_fit_bounds={"A": (0, 1e-3)},
+                do_warnings=False,
+                tqdm_bar=False,
+                nmc=nmc,
+            )
+
+
+def test_initial_guess_on_a_bound_is_allowed():
+    result = ua_model.fit_dataframe(
+        DATA,
+        TRACERS,
+        {"T": 10, "A": 0},
+        regr_to_fit_bounds={"A": (0, None)},
+        do_warnings=False,
+        tqdm_bar=False,
+    )
+    assert result.get_results("A") == approx(A_TRUE)
+
+
 def test_fit_dataframe_with_units_columns():
     # the same data with Ne in ccSTP/g and p in mbar
     data = DATA.copy()

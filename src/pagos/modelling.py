@@ -572,6 +572,23 @@ def _convert_column(
     return values, errors
 
 
+def check_guesses_within_bounds(guesses: dict, bounds: dict | None):
+    """Raises a ValueError if an initial guess lies outside the bounds of its
+    parameter. A fit cannot start there (the batched MC fit would give NaN for every
+    draw). The guesses must already be bare numbers in the model's default units in,
+    as the bounds are."""
+    for name, (low, high) in (bounds or {}).items():
+        if name not in guesses:
+            continue
+        low = -np.inf if low is None else low
+        high = np.inf if high is None else high
+        if not low <= guesses[name] <= high:
+            raise ValueError(
+                f"initial guess is outside of fit bounds: {name} = {guesses[name]}, "
+                f"bounds ({low}, {high})"
+            )
+
+
 class TracerModel:
     def __init__(
         self,
@@ -816,6 +833,8 @@ class TracerModel:
                 )
                 for k, v in regressors_to_fit.items()
             }
+            # (fit_dataframe checks this itself, once for all samples)
+            check_guesses_within_bounds(regressors_to_fit, regr_to_fit_bounds)
 
         # turn regressors dictionary into Parameters object (passed into minimize())
         regr_params_object = Parameters()
@@ -895,6 +914,7 @@ class TracerModel:
             )
             for k, v in regressors_to_fit.items()
         }
+        check_guesses_within_bounds(regressors_to_fit, regr_to_fit_bounds)
 
         # prepare mc variations around the values for the tracers and fixed regressors, if Monte Carlo should be performed
         if nmc:
