@@ -295,6 +295,7 @@ class FitDataFrameResult:
                             for regressor in regressors_to_fit
                             for name in (regressor, f"{regressor} err")
                         ]
+                        + ["red. chi2"]
                     ),
                     dtype=np.float64,
                 )
@@ -334,7 +335,9 @@ class FitDataFrameResult:
         Returns:
             NDArray | dict[str, NDArray]: (`n` x `m`) array, where `n` is the number of samples that were fitted, and `m` the number of MC draws.
             DataFrame: without MC and with no `param`, the results frame: one column per
-                fitted parameter, and one "<parameter> err" column with its standard error.
+                fitted parameter, one "<parameter> err" column with its standard error,
+                and a "red. chi2" column with the reduced χ² of each sample's fit (NaN
+                if no measurement errors were given, or there are no degrees of freedom).
         """
 
         def _return(p):
@@ -973,6 +976,13 @@ class TracerModel:
                         for r in regressors_to_fit
                     ]
                 ).flatten()
+                # reduced chi2, only meaningful if the residuals were weighted by
+                # measurement errors (as in fit_summary)
+                if _obs_tr_errs is not None and fitresult_j.nfree > 0:
+                    redchi_j = fitresult_j.chisqr / fitresult_j.nfree
+                else:
+                    redchi_j = np.nan
+                params_out_j = np.append(params_out_j, redchi_j)
 
                 out_df.set_results(params_out_j, j, 0)
                 fit_results[data.index[j]] = fitresult_j
