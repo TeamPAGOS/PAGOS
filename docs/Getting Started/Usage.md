@@ -1,7 +1,7 @@
 # Usage
 This is a relatively abridged version of the information you can find in `example scripts`.
 ## How quantities are defined in PAGOS
-This package is designed with a number of "numerical safeguards". Quantities used in PAGOS may contain units, and uncertainties. Functions in PAGOS are designed for use with `Quantity` objects from [Pint](https://pint.readthedocs.io/en/stable/), but can also be used with regular Python datatypes. The following code produces such a quantity representing the speed 11.2 m/s.
+Quantities used in PAGOS may contain units. Functions in PAGOS are designed for use with `Quantity` objects from [Pint](https://pint.readthedocs.io/en/stable/), but can also be used with regular Python datatypes. The following code produces such a quantity representing the speed 11.2 m/s.
 ```py
 from pagos import pQ
 mySpeed = pQ(11.2, 'm/s')
@@ -295,3 +295,7 @@ fig = fitdf_mc.plot_correlations(sample=0)
 plt.show()
 ```
 ![Example Correlation Plot](/docs/img/Example%20Correlation%20Plot%20UA.png)
+
+The vertical red lines and cross represent the mean of the MC results. The curves are what a gaussian would look like, if it had the same standard deviation as the MC samples (here it is obvious that a gaussian is an extremely good approximation). The ellipses are the 1σ, 2σ and 3σ contours of the joint gaussian distributions.
+
+In the above example, a slight correlation is present between the fitted A and T variables, with a Spearman's Rank coefficient of 0.43.
