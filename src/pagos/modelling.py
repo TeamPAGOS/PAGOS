@@ -317,8 +317,10 @@ class FitDataFrameResult:
         - "mc": the factors of the model's mc() calls (see the model function's
           .fast.mc_descriptions for where each comes from)
         - "fitted": the fitted parameters (NaN where the fit failed)
-        - "fit": chi2 (the sum of the squared residuals), and MINPACK's info (why
-          the fit stopped, see pagos.batch_fit.INFO) and number of model evaluations
+        - "fit": chi2 (the sum of the squared residuals, weighted by the measurement
+          errors; relative to the measured values if no errors were given), and
+          MINPACK's info (why the fit stopped, see pagos.batch_fit.INFO) and number
+          of model evaluations
         None if no Monte Carlo procedure was performed.
         """
         return self.draws
@@ -933,6 +935,7 @@ class TracerModel:
                 regr_to_fit_bounds,
                 tracer_obs_cubematrix,
                 tracer_obs_matrix,
+                tracer_errs_matrix,
                 fixed_regressor_cubedict,
                 mc_factor_draws,
                 tqdm_bar,
@@ -1004,6 +1007,7 @@ class TracerModel:
         regr_to_fit_bounds: dict | None,
         tracer_obs_cubematrix: np.ndarray,
         tracer_obs_matrix: np.ndarray,
+        tracer_errs_matrix: np.ndarray | None,
         fixed_regressor_cubedict: dict,
         mc_factor_draws: dict,
         show_progress: bool = True,
@@ -1019,11 +1023,15 @@ class TracerModel:
 
         # inputs of every problem, flattened to problem order
         obs = tracer_obs_cubematrix.transpose(0, 2, 1).reshape(N, n_tracers)
-        # Residuals are normalised by the measured values, NOT by the measurement
-        # errors (unlike in a fit without MC). The errors already set the spread of
-        # the draws, which then sets the spread of the fitted parameters; weighting
-        # by the errors as well would count their effect twice.
-        measured = np.tile(tracer_obs_matrix.T, (nmc, 1))
+        # Residuals are weighted by the measurement errors, as in a fit without MC:
+        # each draw is fitted the way the measured data are. The weights decide how
+        # far to trust each tracer where they disagree, so they do not count the
+        # errors twice. Without errors, the residuals are relative to the measured
+        # values instead.
+        if tracer_errs_matrix is not None:
+            normalisation = np.tile(tracer_errs_matrix.T, (nmc, 1))
+        else:
+            normalisation = np.tile(tracer_obs_matrix.T, (nmc, 1))
         fixed = {r: values.reshape(N) for r, values in fixed_regressor_cubedict.items()}
         factors = {
             name: np.repeat(draws, n_samples) for name, draws in mc_factor_draws.items()
@@ -1047,7 +1055,7 @@ class TracerModel:
                 | {name: values[idx] for name, values in factors.items()}
             )
             mod = np.column_stack([model(tr, **kwargs) for tr in tracers])
-            return (mod - obs[idx]) / measured[idx]
+            return (mod - obs[idx]) / normalisation[idx]
 
         # All the fits run in one call, so their progress cannot be counted. Instead, a
         # ticker in a background thread shows that they are still running (see _tick).
