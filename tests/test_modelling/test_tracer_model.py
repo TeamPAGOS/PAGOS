@@ -83,9 +83,11 @@ def test_none_means_no_units():
 
 
 def test_none_for_units_out_of_a_decorated_function():
+    # units_out=None converts nothing, but the inputs keep their default units, so the
+    # result has the units the calculation gives (here those of the decorator)
     model = TracerModel(decorated_ua(), default_units_out=None)
     assert model.default_units_in["T"] == ureg.Unit("degC")
-    assert model.run("He", 10, 20, 1, 1e-5) == approx(He_in_default_units.magnitude)
+    assert_allclose(model.run("He", 10, 20, 1, 1e-5), He_in_default_units)
 
 
 def test_default_units_in_of_the_wrong_type_raises():
@@ -204,7 +206,7 @@ def test_errors_in_units_with_an_offset_are_converted_as_differences():
 def test_units_column_for_a_model_without_units_raises():
     data = DATA.copy()
     data["p unit"] = "atm"
-    with raises(ValueError, match="no units for p"):
+    with raises(ValueError, match="ignores the units of p"):
         TracerModel(ua, None, None).prepare_dataframe_for_fitting(
             data, TRACERS, ["T", "A"], do_warnings=False
         )

@@ -1,3 +1,4 @@
+from pint import DimensionalityError
 from pint.testing import assert_allclose
 from pytest import approx, raises
 
@@ -103,6 +104,17 @@ def test_run_without_units_returns_a_bare_number():
     assert _He == approx(He_in_default_units.magnitude)
 
 
-def test_run_without_units_with_units_in_raises():
-    with raises(ValueError, match="no units"):
+def return_T(gas, T):
+    return T
+
+
+def test_run_without_units_attaches_units_in():
+    # PAGOS ignores the units of T (None), so the quantity is passed as it is
+    model = TracerModel(return_T, None, None)
+    assert_allclose(model.run("He", 283.15, units_in={"T": "K"}), pQ(283.15, "K"))
+
+
+def test_run_without_units_with_wrong_arithmetic_raises():
+    # T arrives in kelvin, which ua's arithmetic cannot handle without units
+    with raises(DimensionalityError):
         ua_model_without_units.run("He", 283.15, 15, 0.96, 1e-5, units_in={"T": "K"})

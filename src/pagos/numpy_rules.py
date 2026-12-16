@@ -11,10 +11,11 @@ Input rules:
     a unit string       all arguments converted to that unit, e.g. "radian" for np.sin
 
 Output rules:
-    None                no units (dimensionless), e.g. np.isnan, np.argmax
     "match_input"       units of the first argument
     an operation name   computed by Pint's get_op_output_unit, see OUTPUT_OPERATIONS
-    a unit string       that unit, e.g. "radian" for np.arcsin
+    a unit string       that unit, e.g. "radian" for np.arcsin, or "dimensionless"
+                        for results that Pint gives as plain numbers, e.g. np.isnan,
+                        np.argmax
 """
 
 import numpy as np
@@ -54,9 +55,9 @@ OUTPUT_OPERATIONS = {
 # name: (input rule, output rule). Built from Pint's lists, in the same order as Pint.
 UFUNC_RULES = {}
 for name in strip_unit_input_output_ufuncs:
-    UFUNC_RULES[name] = (None, None)
+    UFUNC_RULES[name] = (None, "dimensionless")
 for name in matching_input_bare_output_ufuncs:
-    UFUNC_RULES[name] = ("all_consistent", None)
+    UFUNC_RULES[name] = ("all_consistent", "dimensionless")
 for name, out_unit in matching_input_set_units_output_ufuncs.items():
     UFUNC_RULES[name] = ("all_consistent", out_unit)
 for name, (in_unit, out_unit) in set_units_ufuncs.items():
@@ -127,9 +128,9 @@ for name in ("std", "nanstd", "diff", "ediff1d"):
     FUNCTION_OUTPUT_RULES[name] = "delta"
 for name in ("var", "nanvar"):
     FUNCTION_OUTPUT_RULES[name] = "variance"
-# these return indices, which have no units
+# these return indices: plain numbers in Pint, so dimensionless here
 for name in ("argmax", "argmin", "argsort"):
-    FUNCTION_OUTPUT_RULES[name] = None
+    FUNCTION_OUTPUT_RULES[name] = "dimensionless"
 
 
 def get_numpy_rule(f) -> tuple | None:
@@ -160,15 +161,13 @@ def get_numpy_output_units(output_rule, arg_units: list):
     Args:
         output_rule: see the module docstring
         arg_units (list): units of the arguments that carry units, after any input
-            conversion. None for arguments without units.
+            conversion. None for arguments whose units are ignored.
     """
-    if output_rule is None:
-        return ureg.dimensionless
     if output_rule == "match_input":
         return arg_units[0]
     if output_rule in OUTPUT_OPERATIONS:
         # get_op_output_unit works on quantities, so we give it dummy ones with the
-        # right units (arguments without units stay plain numbers)
+        # right units (arguments whose units are ignored stay plain numbers)
         dummies = [1 if u is None else ureg.Quantity(1, u) for u in arg_units]
         return ureg.Unit(get_op_output_unit(output_rule, arg_units[0], dummies))
     return ureg.Unit(output_rule)

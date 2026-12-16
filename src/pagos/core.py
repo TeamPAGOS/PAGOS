@@ -168,6 +168,22 @@ def convert_and_get_magnitude(
         ) from None
 
 
+def convert_result(result, units, gas: str | None, function_name: str):
+    """The result of a unit-aware function, converted to its declared output `units`
+    when the function is called. Used for returned values that the rewriter could not
+    convert, because PAGOS ignores their units (None) when the function is rewritten
+    (e.g. an argument with None in default_units_in, which lets anything through). A
+    quantity is converted; a plain number has no units to convert from, so it raises.
+    """
+    if not hasattr(result, "units"):
+        raise PAGOSUnitError(None, units, output_of=function_name)
+    units = specialise_units(units, gas)
+    try:
+        return result.to(units)
+    except pint.DimensionalityError:
+        raise PAGOSUnitError(result.units, units, output_of=function_name) from None
+
+
 def unit_lookup(units_out: str | list):
     """Decorator for accessor functions, which look up unit-laden constants, e.g.
     coefficient tables. Unlike @unit_aware, the function body is NOT rewritten.
@@ -229,7 +245,10 @@ def add_unit_layer(
            takes their magnitudes (bare numbers are assumed to already be in the
            declared units),
         2) calls the fast version,
-        3) attaches the declared output units to the result.
+        3) attaches the declared output units to the result. Without declared output
+           units (units_out=None), it attaches the units the rewriter found for the
+           returned value, if they are known (see find_returned_units); otherwise the
+           result is returned as it is.
 
     The fast version stays available as `.fast`, and the original, undecorated
     function as `.__wrapped__`.
@@ -245,7 +264,19 @@ def add_unit_layer(
             bound.arguments[name] = convert_and_get_magnitude(
                 value, units, gas, name, func.__name__
             )
-        return to_quantities(fast(*bound.args, **bound.kwargs), output_units, gas)
+        result = fast(*bound.args, **bound.kwargs)
+        # the version of fast that ran (gas-dependent functions: the one for gas).
+        # The fast version of a @unit_lookup is not rewritten, so has neither of the
+        # attributes below.
+        version = fast.specialised[gas] if hasattr(fast, "specialised") else fast
+        if output_units is not None and getattr(
+            version, "returns_without_units", False
+        ):
+            return convert_result(result, output_units, gas, func.__name__)
+        units = output_units
+        if units is None and not hasattr(result, "units"):
+            units = getattr(version, "returned_units", None)
+        return to_quantities(result, units, gas)
 
     normal.__doc__ = add_units_to_docstring(func.__doc__, input_units, output_units)
     normal.fast = fast
@@ -260,7 +291,7 @@ def format_units(units) -> str:
     """Writes units as text using Pint's pretty formatter, including lists
     of units."""
     if units is None:
-        return "no units"
+        return "ignored (None)"
     if isinstance(units, list):
         return "[" + ", ".join(format_units(u) for u in units) + "]"
     # ~P is pint's short "pretty" format; it writes dimensionless as ""
@@ -279,7 +310,7 @@ def add_units_to_docstring(doc: str | None, input_units: dict | None, output_uni
     if doc is not None and "## Units" in doc:
         return doc
 
-    # arguments without units (e.g. the gas) are left out
+    # arguments whose units are ignored (None, e.g. the gas) are left out
     units_in = ", ".join(
         f"`{name}`:{format_units(u)}"
         for name, u in (input_units or {}).items()
@@ -647,7 +678,37 @@ def rewrite_function(
     )
     new_func = defined[func.__name__]
     new_func.ast = _ast
+    # for units_out=None: the normal version gives the result these units
+    new_func.returned_units = find_returned_units(_ast)
+    # returned values whose units PAGOS ignores (None) are converted to units_out by
+    # the normal version, when the function is called (see visit_Return)
+    new_func.returns_without_units = any(
+        isinstance(node, ast.Return)
+        and node.value is not None
+        and getattr(node.value, "units", UNASSIGNED) is None
+        for node in ast.walk(_ast)
+    )
     return new_func
+
+
+def find_returned_units(tree: ast.AST):
+    """The units of the values returned in `tree`, as the rewriter found them, if
+    they are known and every return statement agrees. Otherwise None.
+    """
+
+    def known(units) -> bool:
+        if isinstance(units, (list, tuple)):
+            return all(known(u) for u in units)
+        return units is not None and units is not UNASSIGNED
+
+    found = [
+        getattr(node.value, "units", None)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Return)
+    ]
+    if found and all(known(u) and u == found[0] for u in found):
+        return found[0]
+    return None
 
 
 def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
@@ -933,6 +994,13 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         if is_0_or_nan_literal(node):
             node.units = to_units
             return node
+
+        # A value whose units PAGOS ignores (None, e.g. an argument whose
+        # default_units_in entry is None) cannot be converted: its units, if it has
+        # any, are only known when the function is called, but the conversion has to
+        # be written into the code now.
+        if node.units is None:
+            raise PAGOSUnitError(None, to_units, node=node)
 
         node_units = node.units
 
@@ -1471,17 +1539,18 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             called: the called unit-aware function
         """
         u = (called.default_units_in or {}).get(parameter)
-        # parameters without units (None or not declared), e.g. the gas, are not
-        # converted
+        # parameters whose units the called function ignores (None or not declared),
+        # e.g. the gas, are not converted
         if u is None:
             return arg
-        # a value without units cannot be converted to the units the called
-        # function expects, e.g. an argument declared as None here
+        # a value whose units PAGOS ignores (None) cannot be converted to the units
+        # the called function expects, e.g. an argument declared as None here
         if arg.units is None:
             raise TypeError(
                 f"Cannot call {called.__name__} from {self.func.__name__}: "
                 f"its argument `{parameter}` expects units of {format_units(u)}, "
-                f"but `{ast.unparse(arg)}` has no units. If it is an argument of "
+                f"but PAGOS ignores the units of `{ast.unparse(arg)}` (None), so it "
+                f"cannot convert it. If it is an argument of "
                 f"{self.func.__name__}, declare its units in the decorator."
             )
         return self.convert_node_units(arg, specialise_units(u, self.gas))
@@ -1754,7 +1823,11 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         ur = node.value.units
         # declared output units, made specific to the gas if they are generic
         uo = specialise_units(self.output_units, self.gas)
-        if ur != uo and ur is not UNASSIGNED and uo is not None:
+        # A value whose units PAGOS ignores (None, e.g. an argument with None in
+        # default_units_in) is left as it is: its units, if it has any, are only known
+        # when the function is called, so the normal version converts it then (see
+        # convert_result).
+        if ur != uo and ur is not UNASSIGNED and ur is not None and uo is not None:
             new_value_node = self.convert_node_units(node.value, uo)
             ret_node = ast.Return(new_value_node)
             ret_node.units = new_value_node.units

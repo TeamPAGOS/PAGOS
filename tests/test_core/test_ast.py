@@ -796,6 +796,40 @@ def test_normal_mode_gas_units_are_specific():
     assert result.magnitude == approx(2 * 4.002602, rel=1e-4)
 
 
+def test_normal_mode_without_units_out_keeps_the_units_of_the_result():
+    # the example g in docs/User Guide/Modelling.md: A is given dimensionless units,
+    # and units_out=None leaves the result as it is, so it is still dimensionless
+    @unit_aware({"gas": None, "A": "dimensionless"}, None)
+    def g(gas, A):
+        return A
+
+    for A in (0.2, pQ(0.2, "dimensionless"), pQ(20, "percent")):
+        result = g("Ar", A)
+        assert result.units == pQ(1, "dimensionless").units
+        assert result.magnitude == approx(0.2)
+    # the fast version still returns bare numbers
+    assert g.fast("Ar", 0.2) == approx(0.2)
+
+
+def test_returned_value_without_units_is_converted_when_called():
+    # the example h in docs/User Guide/Modelling.md: PAGOS ignores the units of A
+    # (None), so it is let through as it is, and converted to units_out when h is called
+    @unit_aware({"gas": None, "A": None}, "dimensionless")
+    def h(gas, A):
+        return A
+
+    for A in (pQ(0.2, "dimensionless"), pQ(20, "percent")):
+        result = h("Ar", A)
+        assert result.units == pQ(1, "dimensionless").units
+        assert result.magnitude == approx(0.2)
+    # a plain number has no units to convert from, and other dimensions cannot be
+    # converted to dimensionless
+    with raises(PAGOSUnitError, match="plain number"):
+        h("Ar", 0.2)
+    with raises(PAGOSUnitError, match="meter"):
+        h("Ar", pQ(1, "m"))
+
+
 if __name__ == "__main__":
     test_AST_with_to_inside_function()
     test_AST_with_simple_multiplication()
@@ -851,3 +885,5 @@ if __name__ == "__main__":
     test_normal_mode_converts_quantity_arguments()
     test_normal_mode_lookup_returns_quantities()
     test_normal_mode_gas_units_are_specific()
+    test_normal_mode_without_units_out_keeps_the_units_of_the_result()
+    test_returned_value_without_units_is_converted_when_called()

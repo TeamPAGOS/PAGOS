@@ -584,10 +584,10 @@ class TracerModel:
             default_units_in (dict | str | None): units of the input arguments to `model_function` to be **assumed** if none are explicitly given.
                 Must be in the same order as the arguments to `model_function`.
                 "default": the units of an already `@unit_aware` `model_function` are used.
-                None: no units; inputs are never converted.
+                None: PAGOS ignores the units of the inputs; they are never converted.
             default_units_out (str | None): the units which the output of `model_function` should be **converted to**.
                 "default": the units of an already `@unit_aware` `model_function` are used.
-                None: no units; the output is never converted.
+                None: PAGOS ignores the units of the output; it is never converted.
                 If `model_function` is already `@unit_aware` and either units argument is not "default",
                 it overrides the decorator's units.
 
@@ -626,7 +626,7 @@ class TracerModel:
 
         if not is_decorated and (in_is_default or out_is_default):
             raise ValueError(
-                "model_function is not decorated with @unit_aware, so default_units_in and default_units_out must be given (None for no units)."
+                "model_function is not decorated with @unit_aware, so default_units_in and default_units_out must be given (None to ignore the units)."
             )
 
         # A decorated model function with "default" units is used as it is. Otherwise
@@ -702,8 +702,11 @@ class TracerModel:
             *args_to_model_func: arguments to the model function
             units_in (dict | str | None): units of arguments given as bare numbers, by
                 parameter name, e.g. `{"T": "K"}`. Parameters not in `units_in` take
-                the model's default units. "default" or None: no units are attached,
-                so bare numbers take the model's default units. Defaults to "default".
+                the model's default units. A parameter whose units the model ignores
+                (None) is passed to the model as a quantity with the units given here,
+                which the model's arithmetic must then cope with.
+                "default" or None: nothing is attached, so
+                bare numbers take the model's default units. Defaults to "default".
             units_out (str | None): units to convert the result to. "default" or
                 None: the result is not converted, and is in the model's default
                 units out. Defaults to "default".
@@ -729,10 +732,9 @@ class TracerModel:
                 raise ValueError(
                     f"units_in names `{name}`, which is not a parameter of the model function ({', '.join(self.modelfunc_params)})."
                 )
-            if self.default_units_in[name] is None:
-                raise ValueError(
-                    f"The model has no units for `{name}`, so units_in cannot give units for it."
-                )
+            # Also for parameters whose units the model ignores (None): the quantity is
+            # then passed to the model as it is, and the model's arithmetic must cope
+            # with it.
             if name not in bound.arguments:
                 continue
             value = bound.arguments[name]
@@ -1175,9 +1177,11 @@ class TracerModel:
                 if do_warnings and self.default_units_out is not None:
                     warn_no_tr_units.append(tracername)
             else:
+                # A fit works on plain numbers in the model's units, so the data's
+                # units must be converted to them: impossible if the model ignores them
                 if self.default_units_out is None:
                     raise ValueError(
-                        f"The data has a units column for {tracername} ({headers[where_unit[0]]}), but the model's output has no units to convert it to."
+                        f"The data gives units for {tracername} (column {headers[where_unit[0]]}), but the model ignores the units of its output (None). A fit works on plain numbers in the model's units, so these units cannot be used: give the model units for its output, or remove the units column."
                     )
                 tracer_unit_index = where_unit[0]
                 if len(where_unit) > 1 and do_warnings:
@@ -1248,9 +1252,11 @@ class TracerModel:
                         (parname, format_units(self.default_units_in[parname]))
                     )
             else:
+                # A fit works on plain numbers in the model's units, so the data's
+                # units must be converted to them: impossible if the model ignores them
                 if self.default_units_in[parname] is None:
                     raise ValueError(
-                        f"The data has a units column for {parname} ({headers[where_unit[0]]}), but the model has no units for {parname} to convert it to."
+                        f"The data gives units for {parname} (column {headers[where_unit[0]]}), but the model ignores the units of {parname} (None). A fit works on plain numbers in the model's units, so these units cannot be used: give the model units for {parname}, or remove the units column."
                     )
                 par_unit_index = where_unit[0]
                 if len(where_unit) > 1 and do_warnings:

@@ -111,8 +111,8 @@ def parse_units_section(doc: str) -> tuple[dict, str]:
 
 def to_units(text: str):
     """Turns units written in a docstring back into pint units. Handles the special
-    texts that add_units_to_docstring writes: "no units", and lists "[u1, u2]"."""
-    if text == "no units":
+    texts that add_units_to_docstring writes: "ignored (None)", and lists "[u1, u2]"."""
+    if text == "ignored (None)":
         return None
     if text.startswith("["):
         return [to_units(t) for t in text[1:-1].split(", ")]
@@ -126,8 +126,8 @@ def test_hand_written_units_match_decorator(f):
     declared_in, declared_out = f.default_units_in, f.units_out
     units_in, units_out = parse_units_section(f.__wrapped__.__doc__)
 
-    # every argument with units is documented, with the same units (arguments
-    # without units, e.g. the gas, are left out, as in add_units_to_docstring)
+    # every argument with units is documented, with the same units (arguments whose
+    # units are ignored, e.g. the gas, are left out, as in add_units_to_docstring)
     expected_in = {k: u for k, u in (declared_in or {}).items() if u is not None}
     assert {name: to_units(text) for name, text in units_in.items()} == expected_in
     assert to_units(units_out) == declared_out

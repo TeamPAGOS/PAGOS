@@ -54,7 +54,7 @@ def ua_func(gas, T, S, p, A):
 print(ua_func('Ar', 10, 0, 1, 1e-5))
 # -> 1.74364437e-05 mole_Ar / kilogram
 ```
-The arguments to `ua_func` must all be accounted for (including `gas`, which of course has no units, so is designated `None`.) Note that the `units_out` argument has `_g` as a suffix, which is a _generic_ gas signifier (we may not just be interested in Ar, but any number of gases, and we don't want to write a separate function for each one.)
+The arguments to `ua_func` must all be accounted for (including `gas`: it is the name of a gas, not a quantity, so PAGOS should leave it alone, which is what `None` means.) Note that the `units_out` argument has `_g` as a suffix, which is a _generic_ gas signifier (we may not just be interested in Ar, but any number of gases, and we don't want to write a separate function for each one.)
 
 With this, we can use our newly defined function as we do the built-ins from the `gas` or `water` modules:
 ```py
@@ -73,6 +73,7 @@ It is important to note the difference between `None` and `"dimensionless"` or s
 ```py
 from pagos.core import unit_aware, pQ
 
+# None as units: means "ignore whatever units are passed in, let them through if they are present."
 @unit_aware({'gas':None, 'A':None}, None)
 def f(gas, A):
     return A
@@ -84,6 +85,7 @@ print(f('Ar', pQ(0.2, 'dimensionless')))
 print(f('Ar', pQ(20, 'percent')))
 # -> 20 percent
 
+# "dimensionless" as units: means "convert units into dimensionless."
 @unit_aware({'gas':None, 'A':'dimensionless'}, None)
 def g(gas, A):
     return A
@@ -93,7 +95,7 @@ print(g('Ar', 0.2))
 print(g('Ar', pQ(0.2, 'dimensionless')))
 # -> 0.2 dimensionless
 print(g('Ar', pQ(20, 'percent')))
-# -> 20 percent
+# -> 0.2 dimensionless
 ```
 ///
 /// html | div[style='float: right; width: 48%;']
@@ -103,10 +105,11 @@ def h(gas, A):
     return A
 
 print(h('Ar', 0.2))
-# -> pagos.exceptions.NoUnitsToConvertError
-# Fails because the return value was never turned into a Quantity ('A':None), 
-# but the units_out argument means that PAGOS attempts to find a to()-method
-# that does not exist!
+# -> pagos.exceptions.PAGOSUnitError: the result of h is a plain number, so it
+#    cannot be converted to 'dimensionless'
+# Fails because the return value was never turned into a Quantity ('A':None),
+# but the units_out argument means that PAGOS attempts to convert it into
+# dimensionless, and a plain number has no units to convert from!
 print(h('Ar', pQ(0.2, 'dimensionless')))
 # -> 0.2 dimensionless
 print(h('Ar', pQ(20, 'percent')))

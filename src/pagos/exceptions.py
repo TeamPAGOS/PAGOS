@@ -7,9 +7,12 @@ import ast
 
 class PAGOSUnitError(Exception):
     """A value would have to be converted into units of another dimension. Raised in
-    two places:
+    three places:
     * when an input to a unit-aware function or model has the wrong units: raised
       with the name of the input (see core.convert_and_get_magnitude)
+    * when the result of a unit-aware function cannot be converted to its units_out
+      when the function is called: raised with the function's name as `output_of`
+      (see core.convert_result)
     * when the units inside a unit-aware function do not fit together, while the
       function is rewritten (see core.rewrite_function): raised with the node whose
       units are wrong, and `locate` then adds to the message where that node is in
@@ -23,6 +26,7 @@ class PAGOSUnitError(Exception):
         node: ast.AST | None = None,
         input_name: str | None = None,
         function_name: str | None = None,
+        output_of: str | None = None,
     ):
         self.node = node
         self.from_units = from_units
@@ -30,8 +34,13 @@ class PAGOSUnitError(Exception):
         if input_name is not None:
             of_function = f" of {function_name}" if function_name else ""
             message = (
-                f"the input {input_name}{of_function} has units '{from_units}', "
-                f"which cannot be converted to '{to_units}'"
+                f"the input {input_name}{of_function} {_has_units(from_units, PLAIN)} "
+                f"be converted to '{to_units}'"
+            )
+        elif output_of is not None:
+            message = (
+                f"the result of {output_of} {_has_units(from_units, PLAIN)} "
+                f"be converted to '{to_units}'"
             )
         else:
             message = f"cannot convert '{from_units}' to '{to_units}'"
@@ -48,11 +57,28 @@ class PAGOSUnitError(Exception):
         operation = _source_of(self.node.parent, source)
         line = func.__code__.co_firstlineno + self.node.lineno - 1
         self.args = (
-            f"{operand} has units '{self.from_units}', which cannot "
+            f"{operand} {_has_units(self.from_units, IGNORED)} "
             f"be converted to '{self.to_units}' "
             f"--- offense found when attempting {operation}\n"
             f'  in {func.__name__}, "{func.__code__.co_filename}", line {line}',
         )
+
+
+# What the message says when from_units is None. None never means "unit-less" in
+# PAGOS, so the two cases are told apart:
+# * when a function is called, a value without units is a plain number
+PLAIN = "is a plain number, so it cannot"
+# * while a function is rewritten, None means PAGOS ignores the value's units (e.g. an
+#   argument whose default_units_in entry is None): they are only known when the
+#   function is called, too late for a conversion written into the code
+IGNORED = "has units that PAGOS ignores (None), so it cannot"
+
+
+def _has_units(units, if_none: str) -> str:
+    # e.g. "has units 'kg', which cannot", or `if_none` if units is None
+    if units is None:
+        return if_none
+    return f"has units '{units}', which cannot"
 
 
 def _source_of(node: ast.AST, source: str) -> str:
