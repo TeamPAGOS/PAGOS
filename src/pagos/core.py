@@ -712,8 +712,22 @@ def find_returned_units(tree: ast.AST):
 
 
 def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
+    """Decorator for unit-aware functions. The incoming arguments are forcibly
+    converted to `default_units_in` and the output is converted to `units_out`.
+    """
+
     def _unit_aware(func: Callable):
         input_units, output_units = parse_units(default_units_in, units_out)
+
+        # A lambda cannot be rewritten: its source is the whole line it is on (e.g.
+        # `model = lambda gas, T: ...`), not a function definition of its own.
+        if func.__name__ == "<lambda>":
+            raise TypeError(
+                "PAGOS cannot use a lambda as a unit-aware or model function. "
+                "Define it with `def` instead, e.g.\n"
+                "    def my_model(gas, T):\n"
+                "        return ..."
+            )
 
         # get AST of func (dedent used so that functions defined inside other
         # functions do not have invalid whitespace at the beginning)

@@ -90,6 +90,11 @@ def test_none_for_units_out_of_a_decorated_function():
     assert_allclose(model.run("He", 10, 20, 1, 1e-5), He_in_default_units)
 
 
+def test_lambda_model_function_raises():
+    with raises(TypeError, match="Define it with `def`"):
+        TracerModel(lambda gas, T: T, None, None)
+
+
 def test_default_units_in_of_the_wrong_type_raises():
     with raises(TypeError):
         TracerModel(ua, "degC", "mol_g/kg")
