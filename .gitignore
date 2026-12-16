@@ -1,4 +1,6 @@
 *.png
+# but keep the images of the docs
+!docs/img/**
 *.tab
 *.pyc
 *.pdf

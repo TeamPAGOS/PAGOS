@@ -262,33 +262,34 @@ With the new `nmc` argument, we specify that we want to run an MC simulation 100
 FIT WARNING: No columns found for the unit on He, Ne, Ar, Kr and Xe, assuming the default units of the function return (mol_gas/kg).
 FIT WARNING: No columns found for the unit of S, assuming the default units in for the function (‰).
 MC WARNING: No columns found for the error on S and p, setting all such errors to zero.
+
 Monte Carlo fit summary: ua_func, fitted T, A
 8 samples x 10000 draws = 80000 fits: 80000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
 
 Results per sample (mean ± standard deviation of the draws):
               T [°C]          A [mol/kg]
-sample                                  
-0       27.16 ± 0.34    (2.30 ± 0.52)e-5
-1       24.45 ± 0.29  (2.902 ± 0.044)e-4
-2       12.06 ± 0.27      (5.1 ± 2.7)e-6
-3       25.64 ± 0.33    (5.58 ± 0.30)e-5
-4       14.28 ± 0.22      (9.4 ± 3.7)e-6
-5       20.41 ± 0.42  (1.929 ± 0.049)e-4
-6       22.32 ± 0.33    (2.20 ± 0.51)e-5
-7       13.90 ± 0.38  (4.156 ± 0.041)e-4
+sample
+0       27.17 ± 0.29    (2.32 ± 0.50)e-5
+1       24.47 ± 0.28  (2.897 ± 0.043)e-4
+2       12.05 ± 0.25      (5.1 ± 2.6)e-6
+3       26.00 ± 0.21    (5.46 ± 0.22)e-5
+4       14.31 ± 0.17      (9.7 ± 2.1)e-6
+5       19.95 ± 0.36  (1.934 ± 0.049)e-4
+6       22.36 ± 0.30    (2.23 ± 0.46)e-5
+7       13.76 ± 0.36  (4.148 ± 0.038)e-4
 
 Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
-  T - A: 0.35 (0.14 to 0.42)
+  T - A: 0.34 (0.22 to 0.44)
 
 Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
                                   T                      A
-  He (drawn)    0.03 (0.02 to 0.15)    0.58 (0.18 to 0.93)
-  Ne (drawn)    0.01 (0.00 to 0.03)    0.32 (0.06 to 0.76)
-  Ar (drawn)    0.12 (0.03 to 0.36)    0.00 (0.00 to 0.04)
-  Kr (drawn)    0.38 (0.27 to 0.49)    0.00 (0.00 to 0.01)
-  Xe (drawn)    0.36 (0.12 to 0.67)    0.02 (0.01 to 0.15)
+  He (drawn)    0.03 (0.01 to 0.09)    0.50 (0.13 to 0.87)
+  Ne (drawn)    0.01 (0.00 to 0.04)    0.43 (0.12 to 0.82)
+  Ar (drawn)    0.09 (0.02 to 0.31)    0.01 (0.00 to 0.05)
+  Kr (drawn)    0.17 (0.06 to 0.30)    0.00 (0.00 to 0.01)
+  Xe (drawn)    0.65 (0.41 to 0.89)    0.04 (0.01 to 0.05)
 ```
-We can see directly that the error estimates provided by the single fit were not at all bad! For a more visual representation, we can plot the results for a single sample:
+We can see directly that the error estimates provided by the single fit were accurate: the standard deviations of the draws agree with them to within a few percent. For a more visual representation, we can plot the results for a single sample:
 ```py
 from matplotlib import pyplot as plt
 fig = fitdf_mc.plot_correlations(sample=0)
@@ -298,4 +299,4 @@ plt.show()
 
 The vertical red lines and cross represent the mean of the MC results. The curves are what a gaussian would look like, if it had the same standard deviation as the MC samples (here it is obvious that a gaussian is an extremely good approximation). The ellipses are the 1σ, 2σ and 3σ contours of the joint gaussian distributions.
 
-In the above example, a slight correlation is present between the fitted A and T variables, with a Spearman's Rank coefficient of 0.43.
+In the above example, a slight correlation is present between the fitted A and T variables, with a Spearman's Rank coefficient of 0.39.

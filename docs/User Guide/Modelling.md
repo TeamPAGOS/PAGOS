@@ -379,12 +379,12 @@ Results per sample (mean ± standard deviation of the draws):
               T [°C]        A [mol/kg]              F
 sample
 ...
-1         27.2 ± 7.1      6784 ± 30578    0.18 ± 0.12
+1         27.3 ± 7.3     (1.2 ± 4.7)e4    0.19 ± 0.12
 ...
 ```
 ![Monte Carlo results for sample 1, with T unbounded](../img/ce_mc_sample1_T_unbounded.png)
 
-The plot shows two groups of draws. Most of the fits end near the true values, around 25 °C, but 68 of the 1000 end in the second minimum, near 53 °C, with an enormous `A` and $F \approx 0.51$. The mean and standard deviation above mix the two groups, and describe neither of them.
+The plot shows two groups of draws. Most of the fits end near the true values, around 25 °C, but 75 of the 1000 end in the second minimum, near 53 °C, with an enormous `A` and $F \approx 0.51$. The mean and standard deviation above mix the two groups, and describe neither of them.
 
 This is an example of where bounds should be applied in retrospect. A recharge temperature of 53 °C is not physically plausible, so we can safely bound `T` to below 30 °C:
 ```py
@@ -402,7 +402,7 @@ Results per sample (mean ± standard deviation of the draws):
               T [°C]        A [mol/kg]              F
 sample
 ...
-1       25.26 ± 0.56  (4.17 ± 0.78)e-4  0.158 ± 0.075
+1       25.27 ± 0.54  (4.19 ± 0.77)e-4  0.160 ± 0.073
 ...
 ```
 ![Monte Carlo results for sample 1, with T bounded to below 30 °C](../img/ce_mc_sample1_T_bounded.png)
@@ -411,8 +411,8 @@ All 1000 draws now end near the true values. Comparing the results for sample 1:
 
 | | T [°C] | A [10⁻⁴ mol/kg] | F |
 |---|---|---|---|
-| `T` unbounded, all draws | 27.2 ± 7.1 | (6.8 ± 30.6) × 10⁷ | 0.18 ± 0.12 |
-| `T` bounded to below 30 °C | 25.26 ± 0.56 | 4.17 ± 0.78 | 0.158 ± 0.075 |
+| `T` unbounded, all draws | 27.3 ± 7.3 | (1.2 ± 4.7) × 10⁸ | 0.19 ± 0.12 |
+| `T` bounded to below 30 °C | 25.27 ± 0.54 | 4.19 ± 0.77 | 0.160 ± 0.073 |
 | ground truth | 25.23 | 4.12 | 0.167 |
 
 Here our distributions seem much more well-behaved. Still, there is a pile-up around F=0,where the model would prefer a negative value, but we bounded it at 0 based on scientific insight.
