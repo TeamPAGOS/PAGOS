@@ -36,6 +36,7 @@ class VectorisedWithFallback:
         self.vectorised = True
 
     def __call__(self, *args, **kwargs):
+        # n is the length of the largest array in the arguments passed to the call
         n = max(len(v) for v in (*args, *kwargs.values()) if isinstance(v, np.ndarray))
         if self.vectorised:
             try:
