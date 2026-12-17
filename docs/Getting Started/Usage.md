@@ -119,7 +119,7 @@ def ua_func(gas, T, S, p, A):
     return Ceq + A * z
 ```
 
-PAGOS provides a [`TracerModel`](../User%20Guide/Modelling.md/##tracermodel-objects) object to contain all the unit information and fitting methods that we require:
+PAGOS provides a [`TracerModel`](../User%20Guide/Modelling.md#tracermodel-objects) object to contain all the unit information and fitting methods that we require:
 
 ```py
 from pagos.modelling import TracerModel
@@ -235,18 +235,18 @@ sample
 Correlation between fitted parameters (from the covariance matrix), median over samples (min to max):
   T - A: 0.35 (0.22 to 0.45)
 ```
-The warnings explain that the user did not explicitly give unit information in the columns of the DataFrame, but PAGOS will attempt to infer them from the `TracerModel` being fitted. The fitted values and their standard errors are returned as a `DataFrame` by `get_results()`:
+The warnings explain that the user did not explicitly give unit information in the columns of the DataFrame, but PAGOS will attempt to infer them from the `TracerModel` being fitted. The fitted values, their standard errors and the reduced χ² of each fit are returned as a `DataFrame` by `get_results()`:
 ```
 >>> fitdf.get_results()
-           T     T err         A     A err
-0  27.167445  0.297513  0.000023  0.000005
-1  24.477646  0.286314  0.000290  0.000004
-2  12.055400  0.250213  0.000005  0.000003
-3  25.997234  0.209845  0.000055  0.000002
-4  14.307324  0.168333  0.000010  0.000002
-5  19.949035  0.363013  0.000193  0.000005
-6  22.358775  0.298847  0.000022  0.000005
-7  13.760621  0.360020  0.000415  0.000004
+           T     T err         A     A err  red. chi2
+0  27.167445  0.297513  0.000023  0.000005   0.004202
+1  24.477646  0.286314  0.000290  0.000004   0.953847
+2  12.055400  0.250213  0.000005  0.000003   0.000052
+3  25.997234  0.209845  0.000055  0.000002   0.768989
+4  14.307324  0.168333  0.000010  0.000002   0.014743
+5  19.949035  0.363013  0.000193  0.000005   2.592680
+6  22.358775  0.298847  0.000022  0.000005   0.027496
+7  13.760621  0.360020  0.000415  0.000004   0.713236
 ```
 In this case, the example data was generated from a slightly different model, so the results here will not be exactly right. But nevertheless the model does quite well and the uncertainties look nominally small.
 
@@ -295,7 +295,7 @@ from matplotlib import pyplot as plt
 fig = fitdf_mc.plot_correlations(sample=0)
 plt.show()
 ```
-![Example Correlation Plot](/docs/img/Example%20Correlation%20Plot%20UA.png)
+![Example Correlation Plot](../img/Example%20Correlation%20Plot%20UA.png)
 
 The vertical red lines and cross represent the mean of the MC results. The curves are what a gaussian would look like, if it had the same standard deviation as the MC samples (here it is obvious that a gaussian is an extremely good approximation). The ellipses are the 1σ, 2σ and 3σ contours of the joint gaussian distributions.
 

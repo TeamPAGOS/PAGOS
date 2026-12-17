@@ -106,7 +106,7 @@ bad_quantity = concentration + velocity
 # -> pint.errors.DimensionalityError: Cannot convert from 'meter / second' ([length] / [time]) to 'mole_Ar / kilogram' ([amount_Ar] / [mass])
 ```
 
-## The `UnitRegistry` [:material-flash-alert:](./#the-unitregistry "Advanced")
+## The `UnitRegistry` [:material-flash-alert:](#the-unitregistry "Advanced")
 It is worth noting that Pint handles units by comparing them to other units inside a `UnitRegistry` object - 
 all `PAGOSQuantity` objects are constructed from the `UnitRegistry`, and it contains all the units that Pint is
 aware of in a given program. One problem that can arise is that Pint units only "know" about each other if

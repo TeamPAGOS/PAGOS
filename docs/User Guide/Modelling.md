@@ -187,7 +187,7 @@ fit = uaModel.fit(fixed_regressors=fixed,
                   obs_tr=obs_NGs, 
                   obs_tr_errs=err_NGs)
 ```
-Calling `TracerModel.fit(...)` prints a summary automatically, including the reduced χ² statistic and fitted values with standard deviations. Note that the errors on the fitted parameters are estimated from the Jacobian matrix generated in the Levenberg-Marquardt algorithm, and for very exotic minimisation problems they may not be very accurate. We will come back to this later when we look at [Monte Carlo fitting](...).
+Calling `TracerModel.fit(...)` prints a summary automatically, including the reduced χ² statistic and fitted values with standard deviations. Note that the errors on the fitted parameters are estimated from the Jacobian matrix generated in the Levenberg-Marquardt algorithm, and for very exotic minimisation problems they may not be very accurate. We will come back to this later when we look at [Monte Carlo fitting](#investigating-with-monte-carlo-fitting).
 The correlations between fitted parameters are also shown.
 ```
 Fit summary: ua_func, fitted T, A
@@ -268,18 +268,18 @@ Correlation between fitted parameters (from the covariance matrix), median over 
 ```
 The warnings explain that the `DataFrame` gives no units for the tracers or for `S`, so PAGOS assumes the default units of the `TracerModel` being fitted. There is no warning for `p`, because its units are given in the `p unit` column: PAGOS converts the pressures from mbar to atm before fitting.
 
-The actual returned object is a FitDataFrameResult object. The fitted values themselves are returned as a `DataFrame` by `get_results`:
+The actual returned object is a FitDataFrameResult object. The fitted values, their standard errors and the reduced χ² of each fit are returned as a `DataFrame` by `get_results`:
 ```
 >>> fitdf.get_results()
-           T     T err         A     A err
-0  27.167445  0.297513  0.000023  0.000005
-1  24.477646  0.286314  0.000290  0.000004
-2  12.055400  0.250213  0.000005  0.000003
-3  25.997234  0.209845  0.000055  0.000002
-4  14.307324  0.168333  0.000010  0.000002
-5  19.949035  0.363013  0.000193  0.000005
-6  22.358775  0.298847  0.000022  0.000005
-7  13.760621  0.360020  0.000415  0.000004
+           T     T err         A     A err  red. chi2
+0  27.167445  0.297513  0.000023  0.000005   0.004202
+1  24.477646  0.286314  0.000290  0.000004   0.953847
+2  12.055400  0.250213  0.000005  0.000003   0.000052
+3  25.997234  0.209845  0.000055  0.000002   0.768989
+4  14.307324  0.168333  0.000010  0.000002   0.014743
+5  19.949035  0.363013  0.000193  0.000005   2.592680
+6  22.358775  0.298847  0.000022  0.000005   0.027496
+7  13.760621  0.360020  0.000415  0.000004   0.713236
 ```
 The actual ground truth that produced the data was quite different to what we fitted. The data were generated with the closed-system equilibration (CE) model, in which the excess air is _fractionated_ by a parameter $F$:
 ```

@@ -88,6 +88,7 @@ nav:
     - User Guide/Quantities and Magnitudes.md
     - User Guide/Non-Multiplicative Quantities.md
     - User Guide/Functions.md
+    - User Guide/Fast Calculations.md
     - User Guide/Modelling.md
     - User Guide/Monte Carlo Fitting.md
   - Development:

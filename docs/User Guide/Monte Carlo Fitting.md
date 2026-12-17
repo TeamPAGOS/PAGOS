@@ -2,7 +2,7 @@
 ## Foreword
 PAGOS provides the capability to use Monte Carlo fitting. It is rather primitive in its conception: for any given model, wiggle the input data according to normal distributions, fit the model to each wiggled dataset, and return the distributions of results.
 
-This is not a particularly fast way of performing MC analysis, but it works. You may have already seen the example in the [Modelling chapter](../Modelling.md#monte-carlo-fitting). This will provide a more comprehensive overview.
+This is not the fastest way of performing MC analysis (as opposed to, e.g. Hamiltonian MCMC), but it works and is very generalisable to the models possible in PAGOS. You may have already seen the example in the [Modelling chapter](Modelling.md#investigating-with-monte-carlo-fitting). This will provide a more comprehensive overview.
 
 ## Simple example
 A simple example will rely on data produced by the CE model.
