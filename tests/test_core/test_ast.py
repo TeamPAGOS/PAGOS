@@ -34,6 +34,23 @@ def test_AST_with_to_inside_function():
     assert myfunc1.fast(1, 2) == 3
 
 
+def test_units_for_something_that_is_not_a_parameter_raises():
+    # e.g. a model copied from another, with A renamed to zeta in the signature only
+    with raises(ValueError, match=r"units for A, which is not a parameter") as e:
+
+        @unit_aware({"T": "degC", "A": "mol/kg"}, "mol/kg")
+        def myfunc_unknown_key(T, omega, zeta):
+            return zeta
+
+    assert "Parameters without units: omega, zeta." in str(e.value)
+
+    with raises(ValueError, match=r"units for b, c, which are not parameters"):
+
+        @unit_aware({"a": "m", "b": "m", "c": "m"}, "m")
+        def myfunc_unknown_keys(a):
+            return a
+
+
 def test_AST_with_simple_multiplication():
     @unit_aware({"a": "m", "b": "s^-1"}, "km/hr")
     def myfunc2(a, b):

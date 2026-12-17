@@ -769,6 +769,28 @@ def find_returned_units(tree: ast.AST):
     return None
 
 
+def check_units_in_keys(func: Callable, input_units: dict | None):
+    """Raises a ValueError if `input_units` (from default_units_in) has a key that is
+    not a parameter of `func`, e.g. a misspelt or renamed parameter. Such a key would
+    otherwise be ignored, and its parameter left without units.
+    """
+    parameters = inspect.signature(func).parameters
+    unknown = [k for k in (input_units or {}) if k not in parameters]
+    if not unknown:
+        return
+    without_units = [p for p in parameters if p not in input_units]
+    hint = (
+        f" Parameters without units: {', '.join(without_units)}."
+        if without_units
+        else ""
+    )
+    raise ValueError(
+        f"{func.__name__}: default_units_in has units for {', '.join(unknown)}, which "
+        f"{'is not a parameter' if len(unknown) == 1 else 'are not parameters'} of "
+        f"{func.__name__}({', '.join(parameters)}).{hint}"
+    )
+
+
 def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
     """Decorator for unit-aware functions. The incoming arguments are forcibly
     converted to `default_units_in` and the output is converted to `units_out`.
@@ -786,6 +808,8 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
                 "    def my_model(gas, T):\n"
                 "        return ..."
             )
+
+        check_units_in_keys(func, input_units)
 
         # get AST of func (dedent used so that functions defined inside other
         # functions do not have invalid whitespace at the beginning)
