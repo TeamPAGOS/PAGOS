@@ -95,6 +95,7 @@ nav:
     - User Guide/Modelling.md
     - User Guide/Monte Carlo Fitting.md
     - User Guide/Structural MC.md
+    - User Guide/Built-in Models.md
   - Development:
     - Development/Contributing.md
 
