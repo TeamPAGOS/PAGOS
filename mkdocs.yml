@@ -91,6 +91,7 @@ nav:
     - User Guide/Fast Calculations.md
     - User Guide/Modelling.md
     - User Guide/Monte Carlo Fitting.md
+    - User Guide/Structural MC.md
   - Development:
     - Development/Contributing.md
 
