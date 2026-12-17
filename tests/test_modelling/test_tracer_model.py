@@ -360,6 +360,8 @@ def test_fit_dataframe_draws_mc_factors_by_share(share, monkeypatch):
         .get_draws()
     )
     factors = draws["mc"]
+    # without measurement errors, the reduced chi2 is not meaningful
+    assert draws["fit", "red. chi2"].isna().all()
 
     # one column for all tracers, or one per tracer
     shared_by_tracers = share in ("both", "t")

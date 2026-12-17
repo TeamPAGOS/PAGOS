@@ -320,9 +320,10 @@ class FitDataFrameResult:
           ("_mc_0 He", ...) for a call whose factor is not shared by the tracers
         - "fitted": the fitted parameters (NaN where the fit failed)
         - "fit": chi2 (the sum of the squared residuals, weighted by the measurement
-          errors; relative to the measured values if no errors were given), and
-          MINPACK's info (why the fit stopped, see pagos.batch_fit.INFO) and number
-          of model evaluations
+          errors; relative to the measured values if no errors were given), red. chi2
+          (chi2 / (number of tracers - number of fitted parameters); NaN if no errors
+          were given or there are no degrees of freedom), and MINPACK's info (why the
+          fit stopped, see pagos.batch_fit.INFO) and number of model evaluations
         None if no Monte Carlo procedure was performed.
         """
         return self.draws
@@ -1132,6 +1133,15 @@ class TracerModel:
                 mc_columns[f"{name} {tr}"] = values[:, t]
                 mc_descriptions[f"{name} {tr}"] = f"{fast.mc_descriptions[name]}, {tr}"
 
+        # chi2 per degree of freedom, as in a fit without MC: only meaningful with
+        # measurement errors, and if there are degrees of freedom
+        chi2 = np.sum(result.residuals**2, axis=1)
+        nfree = n_tracers - len(names)
+        if tracer_errs_matrix is not None and nfree > 0:
+            red_chi2 = chi2 / nfree
+        else:
+            red_chi2 = np.full(N, np.nan)
+
         # the record of every fit: what went in, and what came out
         sample_index = out_dfs.index
         groups = {
@@ -1139,7 +1149,8 @@ class TracerModel:
             "mc": mc_columns,
             "fitted": {r: params[:, i] for i, r in enumerate(names)},
             "fit": {
-                "chi2": np.sum(result.residuals**2, axis=1),
+                "chi2": chi2,
+                "red. chi2": red_chi2,
                 "info": result.info,
                 "nfev": result.nfev,
             },

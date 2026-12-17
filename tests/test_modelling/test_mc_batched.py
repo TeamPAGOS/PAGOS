@@ -86,3 +86,13 @@ def test_batched_mc_fit_gives_the_cost_of_lmfit_for_pr(monkeypatch):
     # So compare how well the fits explain the drawn data, not the parameters.
     _, draws, _, lmfit_chi2 = batched_and_lmfit("PR", monkeypatch)
     np.testing.assert_allclose(draws["fit"]["chi2"], lmfit_chi2, rtol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["UA", "PR", "CE"])
+def test_batched_mc_fit_gives_the_reduced_chi2(name, monkeypatch):
+    # with measurement errors: chi2 per degree of freedom (5 tracers - fitted
+    # parameters), as lmfit's redchi of the same fit
+    _, draws, _, lmfit_chi2 = batched_and_lmfit(name, monkeypatch)
+    nfree = len(TRACERS) - len(MODELS[name][1])
+    np.testing.assert_allclose(draws["fit"]["red. chi2"], draws["fit"]["chi2"] / nfree)
+    np.testing.assert_allclose(draws["fit"]["red. chi2"], lmfit_chi2 / nfree, rtol=1e-6)
