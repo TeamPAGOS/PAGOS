@@ -122,3 +122,74 @@ By default, when you run `fit_dataframe` with an `nmc` argument, the draws are u
 | `mc(..., share=("tracers",))` | Share draws across tracers, independent for each sample | `("t",)`, `"t"`, `"tracers"` |
 | `mc(..., share=("samples", "tracers"))` | Share draws across samples and tracers: one draw for everything | `("tracers", "samples")`, `("s", "t")`, `("t", "s")`, `"st"`, `"ts"`, `"both"` |
 | `mc(..., share=())` | Share nothing: independent draws for every sample and tracer | `None`, `""` |
+
+## Overwriting Internal MC
+If MC behaviour is already defined internally to a function, but you wish to overwrite it from the outside, you can do so using `fixmc`. This "turns off" all internal `mc` calls to the function that it wraps. As an example, imagine we build upon the UA model that we defined earlier:
+```py
+from pagos.gas import get_ice_frac_coeff
+from pagos.core import fixmc
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "omega": "dimensionless", "zeta": "mol/kg"}, "mol_gas/kg"
+)
+def dwarf_mc(gas, T, S, p, omega, zeta):
+    k = mc(0.1)(get_ice_frac_coeff(gas))
+    c_ua = fixmc(0.01)(ua_mc(gas, T, S, p, zeta))
+    return c_ua / (1 + omega * (k - 1))
+
+dwarf_mc_mod = TracerModel(dwarf_mc)
+```
+(this is the DWARF model from [Hubner et al. 2026](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2025JC023940))
+
+```py
+init_guesses = {"T": 10, "omega": 0.1, "zeta": 1e-4}
+
+fit_dwarf_mc = dwarf_mc_mod.fit_dataframe(data=dataset,
+                                          regressors_to_fit=init_guesses,
+                                          tracers=tracers,
+                                          nmc=10000)
+```
+```
+Monte Carlo fit summary: dwarf_mc, fitted T, omega, zeta
+20 samples x 10000 draws = 200000 fits: 200000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
+
+Results per sample (mean ± standard deviation of the draws):
+            T [°C]           omega       zeta [mol/kg]
+sample
+0        8.5 ± 1.0   0.024 ± 0.045    (2.73 ± 0.10)e-4
+1       20.0 ± 1.4    (-5 ± 56)e-3    (6.26 ± 0.74)e-5
+2       15.8 ± 1.3   0.048 ± 0.050  (1.563 ± 0.080)e-4
+3       13.5 ± 1.1  -0.021 ± 0.050    (8.41 ± 0.80)e-5
+4       15.4 ± 1.3   0.074 ± 0.041    (9.04 ± 0.17)e-4
+5       25.6 ± 1.7   0.145 ± 0.052    (1.70 ± 0.10)e-4
+6       29.6 ± 1.5   0.065 ± 0.051    (3.29 ± 0.70)e-5
+7        9.6 ± 1.3   0.083 ± 0.056    (9.91 ± 0.98)e-5
+8       19.8 ± 1.2   0.031 ± 0.043  (1.486 ± 0.066)e-4
+9       11.8 ± 1.2     (9 ± 54)e-3    (2.04 ± 0.71)e-5
+... and 10 more samples (see get_results())
+
+Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
+  T - omega: 0.92 (0.86 to 0.94)
+  T - zeta: 0.59 (0.40 to 0.73)
+  omega - zeta: 0.59 (0.32 to 0.74)
+
+Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
+                                                         T                  omega                   zeta
+  He (drawn)                           0.03 (0.01 to 0.07)    0.05 (0.02 to 0.10)    0.03 (0.01 to 0.07)
+  Ne (drawn)                           0.16 (0.07 to 0.21)    0.18 (0.07 to 0.25)    0.28 (0.11 to 0.37)
+  Ar (drawn)                           0.03 (0.00 to 0.06)    0.07 (0.03 to 0.15)    0.06 (0.02 to 0.12)
+  Kr (drawn)                           0.00 (0.00 to 0.03)    0.02 (0.01 to 0.09)    0.01 (0.00 to 0.05)
+  Xe (drawn)                           0.27 (0.18 to 0.31)    0.11 (0.08 to 0.18)    0.11 (0.07 to 0.16)
+  S (drawn)                            0.00 (0.00 to 0.00)    0.00 (0.00 to 0.00)    0.00 (0.00 to 0.01)
+  p (drawn)                            0.01 (0.00 to 0.03)    0.00 (0.00 to 0.00)    0.02 (0.00 to 0.12)
+  mc(0.1)(get...) on line 8, He        0.02 (0.00 to 0.17)    0.02 (0.00 to 0.25)    0.02 (0.00 to 0.26)
+  mc(0.1)(get...) on line 8, Ne        0.01 (0.00 to 0.12)    0.01 (0.00 to 0.13)    0.01 (0.00 to 0.18)
+  mc(0.1)(get...) on line 8, Ar        0.00 (0.00 to 0.02)    0.00 (0.00 to 0.02)    0.00 (0.00 to 0.01)
+  mc(0.1)(get...) on line 8, Kr        0.00 (0.00 to 0.03)    0.01 (0.00 to 0.05)    0.00 (0.00 to 0.02)
+  mc(0.1)(get...) on line 8, Xe        0.01 (0.00 to 0.13)    0.00 (0.00 to 0.06)    0.00 (0.00 to 0.04)
+  fixmc(0.01)(ua_...) on line 9, He    0.05 (0.02 to 0.08)    0.08 (0.05 to 0.13)    0.05 (0.02 to 0.12)
+  fixmc(0.01)(ua_...) on line 9, Ne    0.06 (0.02 to 0.15)    0.08 (0.02 to 0.18)    0.12 (0.03 to 0.28)
+  fixmc(0.01)(ua_...) on line 9, Ar    0.01 (0.00 to 0.05)    0.04 (0.01 to 0.11)    0.03 (0.00 to 0.08)
+  fixmc(0.01)(ua_...) on line 9, Kr    0.00 (0.00 to 0.01)    0.01 (0.00 to 0.06)    0.00 (0.00 to 0.03)
+  fixmc(0.01)(ua_...) on line 9, Xe    0.12 (0.08 to 0.21)    0.05 (0.03 to 0.10)    0.05 (0.03 to 0.10)
+```
