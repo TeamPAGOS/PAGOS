@@ -330,19 +330,57 @@ def add_units_to_docstring(doc: str | None, input_units: dict | None, output_uni
     return f"{doc}\n\n{section}".strip()
 
 
-def mc(relative_error: float):
+DEFAULT_SHARE = ("samples",)
+# how each axis that a factor can be shared by may be written
+SHARE_AXES = {"s": "samples", "samples": "samples", "t": "tracers", "tracers": "tracers"}
+
+
+def parse_share(share) -> tuple:
+    """The axes that one mc() factor is shared by, from any way of writing them, as a
+    sorted tuple of "samples" and/or "tracers":
+    - ("samples",), ("s",), "s" (or "samples")
+    - ("tracers",), ("t",), "t" (or "tracers")
+    - ("samples", "tracers"), ("s", "t"), ("t", "s"), "st", "ts", "both"
+    - () or None: shared by nothing, a factor for every sample and tracer
+    """
+    if share is None:
+        return ()
+    if share == "both":
+        return ("samples", "tracers")
+    if isinstance(share, str):
+        # a whole name ("samples", also ("samples") without its comma) or letters ("st")
+        share = (share,) if share in SHARE_AXES else tuple(share)
+    try:
+        return tuple(sorted({SHARE_AXES[axis] for axis in share}))
+    except (KeyError, TypeError):
+        raise ValueError(
+            f"share={share!r} is not understood: write the axes one factor is shared "
+            'by, "samples" ("s") and/or "tracers" ("t"), e.g. share=("samples",), '
+            'share="t" or share="both"; share=() or None shares it by nothing.'
+        ) from None
+
+
+def mc(relative_error: float, *, share: str | tuple = DEFAULT_SHARE):
     """Marks a source of uncertainty in a @unit_aware function, for Monte Carlo. In
     each MC draw, `mc(0.05)(x)` multiplies `x` by a factor drawn from a normal
     distribution with mean 1 and standard deviation 0.05. Without MC, `x` is unchanged.
 
+    `share` gives what one factor is shared by in a Monte Carlo fit (fit_dataframe):
+    all "samples" and/or all "tracers" of a draw. By default, ("samples",), each draw
+    has one factor for all samples, and an independent one for each tracer (e.g. an
+    error in a literature value, measured separately for each gas). Short forms: "s",
+    "t", "st" or "both" (shared by everything in a draw), and () or None for shared by
+    nothing. See parse_share.
+
     At runtime this does nothing (it returns `x`): the rewriter replaces the call with
     a multiplication by a factor that is passed in (see find_mc_sites). The relative
-    error must be known when the function is decorated: a number or a global constant.
+    error and `share` must be known when the function is decorated: literals or global
+    constants.
     """
     return lambda x: x
 
 
-def fixmc(relative_error: float):
+def fixmc(relative_error: float, *, share: str | tuple = DEFAULT_SHARE):
     """Like `mc`, but also blocks any Monte Carlo variation inside `x` (from mc()
     calls and from called functions), so that `x` varies only by this relative
     error. `fixmc(0)(x)` evaluates `x` without any Monte Carlo variation.
@@ -383,6 +421,9 @@ class MCSites:
     # {name: why}, for sources whose one factor is used several times in one
     # evaluation (e.g. in a loop): a structural correlation
     shared: dict
+    # {name: what one factor is shared by in an MC fit, e.g. ("samples",)}, for all
+    # sources (see parse_share)
+    share: dict
 
 
 def repeated_nodes(func: Callable, fdef: ast.FunctionDef) -> dict:
@@ -504,16 +545,21 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
     # one factor used for every pass of a loop: a structural correlation
     repeated = repeated_nodes(func, fdef)
 
-    sites = MCSites(own={}, calls={}, errors={}, descriptions={}, shared={})
+    sites = MCSites(own={}, calls={}, errors={}, descriptions={}, shared={}, share={})
     names = (f"_mc_{i}" for i in itertools.count())
     for node, callee in entries:
         position = (node.lineno, node.col_offset)
         line = func.__code__.co_firstlineno + node.lineno - 1
         if callee is None:
-            if len(node.func.args) != 1 or len(node.args) != 1:
+            keywords = [k.arg for k in node.func.keywords]
+            if (
+                len(node.func.args) != 1
+                or len(node.args) != 1
+                or keywords not in ([], ["share"])
+            ):
                 raise ValueError(
-                    f"{func.__name__}: write Monte Carlo as mc(relative_error)(value), "
-                    f"not `{ast.unparse(node)}`."
+                    f"{func.__name__}: write Monte Carlo as mc(relative_error)(value) "
+                    f"or mc(relative_error, share=...)(value), not `{ast.unparse(node)}`."
                 )
             try:
                 error = float(eval(ast.unparse(node.func.args[0]), namespace))
@@ -522,9 +568,20 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
                     f"{func.__name__}: the relative error in `{ast.unparse(node)}` "
                     "must be a number or a global constant."
                 ) from e
+            share = DEFAULT_SHARE
+            if keywords:
+                try:
+                    written = eval(ast.unparse(node.func.keywords[0].value), namespace)
+                except Exception as e:
+                    raise ValueError(
+                        f"{func.__name__}: the share in `{ast.unparse(node)}` "
+                        "must be written out or a global constant."
+                    ) from e
+                share = parse_share(written)
             name = next(names)
             sites.own[position] = name
             sites.errors[name] = error
+            sites.share[name] = share
             # e.g. mc(0.01)(cal...) on line 11
             sites.descriptions[name] = (
                 f"{ast.unparse(node.func)}({abbreviate(ast.unparse(node.args[0]))}) on line {line}"
@@ -541,6 +598,7 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
                 name = next(names)
                 sites.calls[position][callee_name] = name
                 sites.errors[name] = error
+                sites.share[name] = callee.mc_share[callee_name]
                 sites.descriptions[name] = (
                     f"{callee.mc_descriptions[callee_name]} ← {where}"
                 )
@@ -778,6 +836,7 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
         fast.mc_sites = mc_sites.errors
         fast.mc_descriptions = mc_sites.descriptions
         fast.mc_shared = mc_sites.shared
+        fast.mc_share = mc_sites.share
 
         # normal mode (quantities in and out) around the fast version
         return add_unit_layer(func, fast, input_units, output_units)

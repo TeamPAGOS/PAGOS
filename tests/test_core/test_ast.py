@@ -632,6 +632,79 @@ def test_mc_with_relative_error_not_known_at_decoration_raises():
             return mc(error)(a)
 
 
+# what one mc() factor is shared by in an MC fit: all ways of writing it
+SAMPLES, TRACERS, BOTH = ("samples",), ("tracers",), ("samples", "tracers")
+
+
+@pytest.mark.parametrize(
+    "written, axes",
+    [
+        (("samples",), SAMPLES),
+        (("s",), SAMPLES),
+        ("s", SAMPLES),
+        ("samples", SAMPLES),  # also ("samples") without its comma
+        (("tracers",), TRACERS),
+        (("t",), TRACERS),
+        ("t", TRACERS),
+        ("tracers", TRACERS),
+        (("samples", "tracers"), BOTH),
+        (("s", "t"), BOTH),
+        (("t", "s"), BOTH),
+        ("st", BOTH),
+        ("ts", BOTH),
+        ("both", BOTH),
+        ((), ()),
+        (None, ()),
+    ],
+)
+def test_parse_share(written, axes):
+    assert core.parse_share(written) == axes
+
+
+@pytest.mark.parametrize("written", ["x", ("samples", "gases"), "sx", 1, True])
+def test_parse_share_of_something_else_raises(written):
+    with raises(ValueError, match="share="):
+        core.parse_share(written)
+
+
+MC_SHARE = "t"
+
+
+def test_mc_share_is_known_at_decoration():
+    @unit_aware({"a": "m", "b": "m"}, "m")
+    def myfunc_mc_share(a, b):
+        return mc(0.01)(a) + mc(0.01, share="st")(b) + fixmc(0.01, share=MC_SHARE)(a)
+
+    # the default is ("samples",)
+    assert myfunc_mc_share.fast.mc_share == {
+        "_mc_0": SAMPLES,
+        "_mc_1": BOTH,
+        "_mc_2": TRACERS,
+    }
+    # share does not change what the factors do
+    assert myfunc_mc_share.fast(1, 2, _mc_0=2, _mc_1=3, _mc_2=4) == approx(12)
+
+
+def test_mc_share_written_wrongly_raises_at_decoration():
+    with raises(ValueError, match="share="):
+
+        @unit_aware({"a": "m"}, "m")
+        def myfunc_mc_bad_share(a):
+            return mc(0.01, share="gases")(a)
+
+    with raises(ValueError, match="share"):
+
+        @unit_aware({"a": "m", "share": None}, "m")
+        def myfunc_mc_argument_share(a, share):
+            return mc(0.01, share=share)(a)
+
+    with raises(ValueError, match="share=..."):
+
+        @unit_aware({"a": "m"}, "m")
+        def myfunc_mc_other_keyword(a):
+            return mc(0.01, shared="t")(a)
+
+
 # Monte Carlo through called functions: h is called by g, g three times by f
 # (the third time inside fixmc, which blocks all MC within it)
 

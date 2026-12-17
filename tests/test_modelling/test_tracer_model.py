@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 from pint.testing import assert_allclose
+import pytest
 from pytest import approx, raises
 
 import pagos.modelling
@@ -259,7 +260,8 @@ def test_units_column_for_a_model_without_units_raises():
 
 @unit_aware({"gas": None} | UNITS_IN, "mol_g/kg")
 def ua_with_mc(gas, T, S, p, A):
-    return calc_Ceq(gas, T, S, p) + A * mc(0.05)(abn(gas))
+    # one factor for all tracers and samples of a draw
+    return calc_Ceq(gas, T, S, p) + A * mc(0.05, share="both")(abn(gas))
 
 
 def test_fit_dataframe_with_mc_in_the_model(monkeypatch):
@@ -292,7 +294,8 @@ def test_fit_dataframe_with_mc_in_the_model(monkeypatch):
 
 @unit_aware({"gas": None}, "mol_g/mol")
 def half_abundance_with_mc(gas):
-    return mc(0.05)(abn(gas)) / 2
+    # one factor for all tracers, so that A * (factor_1 + factor_2) / 2 = A_true
+    return mc(0.05, share="t")(abn(gas)) / 2
 
 
 @unit_aware({"gas": None} | UNITS_IN, "mol_g/kg")
@@ -312,6 +315,12 @@ def test_fit_dataframe_with_mc_in_two_calls_of_one_function(monkeypatch):
     for tracer in TRACERS:
         data[tracer] = [ua_with_two_mc_calls.fast(tracer, 8.0, 10.0, 0.98, 5e-4)]
 
+    # share is passed up from the called function with its factors
+    assert ua_with_two_mc_calls.fast.mc_share == {
+        "_mc_0": ("tracers",),
+        "_mc_1": ("tracers",),
+    }
+
     nmc = 2000
     result = TracerModel(ua_with_two_mc_calls).fit_dataframe(
         data, TRACERS, {"T": 15, "A": 5e-4}, do_warnings=False, tqdm_bar=False, nmc=nmc
@@ -323,3 +332,61 @@ def test_fit_dataframe_with_mc_in_two_calls_of_one_function(monkeypatch):
     # factor (correlated), it would scatter by 0.05.
     mean_factor = A_true[0] / A
     assert mean_factor.std() == approx(0.05 / np.sqrt(2), abs=0.004)
+
+
+# what one mc() factor is shared by in each draw: samples and/or tracers
+
+
+@pytest.mark.parametrize("share", ["both", "t", "s", ()])
+def test_fit_dataframe_draws_mc_factors_by_share(share, monkeypatch):
+    monkeypatch.setattr(pagos.modelling, "rng", np.random.default_rng(0))
+
+    @unit_aware({"gas": None} | UNITS_IN, "mol_g/kg")
+    def ua_with_shared_mc(gas, T, S, p, A):
+        return calc_Ceq(gas, T, S, p) + A * mc(0.05, share=share)(abn(gas))
+
+    # exact data and no error columns: only the mc() factors vary between draws
+    data = pd.DataFrame({"S": [10.0, 30.0], "p": [0.98, 1.01]})
+    for tracer in TRACERS:
+        data[tracer] = [
+            ua_with_shared_mc.fast(tracer, T, S, p, A)
+            for T, S, p, A in zip([8.0, 20.0], data["S"], data["p"], [2e-4, 7e-4])
+        ]
+    draws = (
+        TracerModel(ua_with_shared_mc)
+        .fit_dataframe(
+            data, TRACERS, {"T": 15, "A": 5e-4}, do_warnings=False, tqdm_bar=False, nmc=20
+        )
+        .get_draws()
+    )
+    factors = draws["mc"]
+
+    # one column for all tracers, or one per tracer
+    shared_by_tracers = share in ("both", "t")
+    if shared_by_tracers:
+        assert list(factors.columns) == ["_mc_0"]
+    else:
+        assert list(factors.columns) == [f"_mc_0 {t}" for t in TRACERS]
+        assert factors.nunique(axis=1).eq(len(TRACERS)).all()
+    # the same factors for both samples, or independent ones
+    shared_by_samples = share in ("both", "s")
+    assert np.array_equal(factors.loc[0], factors.loc[1]) == shared_by_samples
+
+    # Each fit used the recorded factors, each for its tracer: its chi2 follows from
+    # them (relative residuals, as there are no errors)
+    for (sample, _), row in draws.iterrows():
+        S, p = data.loc[sample, ["S", "p"]]
+        modelled = [
+            ua_with_shared_mc.fast(
+                tracer,
+                row["fitted", "T"],
+                S,
+                p,
+                row["fitted", "A"],
+                _mc_0=row["mc", "_mc_0" if shared_by_tracers else f"_mc_0 {tracer}"],
+            )
+            for tracer in TRACERS
+        ]
+        measured = data.loc[sample, TRACERS].to_numpy(float)
+        chi2 = np.sum(((modelled - measured) / measured) ** 2)
+        assert row["fit", "chi2"] == approx(chi2, rel=1e-6, abs=1e-20)

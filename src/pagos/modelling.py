@@ -77,7 +77,8 @@ def mc_fit_summary(
         draws (DataFrame): the record of draws
         model_name (str): name of the model function
         units (dict): units of each fitted parameter
-        descriptions (dict): {mc factor: description}, from the model's .fast.mc_descriptions
+        descriptions (dict): {mc factor: description}, from the model's
+            .fast.mc_descriptions, and for each column of a factor drawn per tracer
         shared (dict): {mc factor: why}, from the model's .fast.mc_shared
     """
     fitted = draws["fitted"]
@@ -315,7 +316,8 @@ class FitDataFrameResult:
         (sample, draw). The columns are grouped:
         - "drawn": the tracer values and fixed regressors drawn for that fit
         - "mc": the factors of the model's mc() calls (see the model function's
-          .fast.mc_descriptions for where each comes from)
+          .fast.mc_descriptions for where each comes from); one column per tracer
+          ("_mc_0 He", ...) for a call whose factor is not shared by the tracers
         - "fitted": the fitted parameters (NaN where the fit failed)
         - "fit": chi2 (the sum of the squared residuals, weighted by the measurement
           errors; relative to the measured values if no errors were given), and
@@ -939,13 +941,23 @@ class TracerModel:
                 )
                 for r in fixed_regressors
             }
-            # factors for the model's mc() calls, from N(1, relative error): one per call
-            # and draw, the same for every sample and tracer (e.g. one literature value
-            # is one systematic error). Drawn here, outside the fits.
-            mc_factor_draws = {
-                name: rng.normal(loc=1, scale=error, size=nmc)
-                for name, error in self.model_function.fast.mc_sites.items()
-            }
+            # factors for the model's mc() calls, from N(1, relative error), as
+            # (nmc x s x t) arrays: one per call, draw, sample and tracer, except along
+            # the axes the call shares its factor by (see pagos.core.mc), where it is
+            # drawn once and repeated. Drawn here, outside the fits.
+            fast = self.model_function.fast
+            mc_factor_draws = {}
+            for name, error in fast.mc_sites.items():
+                share = fast.mc_share[name]
+                shape = (
+                    nmc,
+                    1 if "samples" in share else n_samples,
+                    1 if "tracers" in share else len(tracers),
+                )
+                mc_factor_draws[name] = np.broadcast_to(
+                    rng.normal(loc=1, scale=error, size=shape),
+                    (nmc, n_samples, len(tracers)),
+                )
 
             # all draws of all samples in one batched fit
             return self._fit_dataframe_mc_batched(
@@ -1053,8 +1065,9 @@ class TracerModel:
         else:
             normalisation = np.tile(tracer_obs_matrix.T, (nmc, 1))
         fixed = {r: values.reshape(N) for r, values in fixed_regressor_cubedict.items()}
+        # {factor: (N x t) array}, in problem order like obs
         factors = {
-            name: np.repeat(draws, n_samples) for name, draws in mc_factor_draws.items()
+            name: draws.reshape(N, n_tracers) for name, draws in mc_factor_draws.items()
         }
 
         bounds = regr_to_fit_bounds or {}
@@ -1069,12 +1082,20 @@ class TracerModel:
         model = VectorisedWithFallback(self.model_function.fast)
 
         def residuals(p, idx):
-            kwargs = (
-                {r: values[idx] for r, values in fixed.items()}
-                | {r: p[:, i] for i, r in enumerate(names)}
-                | {name: values[idx] for name, values in factors.items()}
+            kwargs = {r: values[idx] for r, values in fixed.items()} | {
+                r: p[:, i] for i, r in enumerate(names)
+            }
+            # each tracer with its own column of the mc() factors
+            mod = np.column_stack(
+                [
+                    model(
+                        tr,
+                        **kwargs,
+                        **{name: values[idx, t] for name, values in factors.items()},
+                    )
+                    for t, tr in enumerate(tracers)
+                ]
             )
-            mod = np.column_stack([model(tr, **kwargs) for tr in tracers])
             return (mod - obs[idx]) / normalisation[idx]
 
         # All the fits run in one call, so their progress cannot be counted. Instead, a
@@ -1099,11 +1120,23 @@ class TracerModel:
         # problem i = k * n_samples + j is draw k of sample j
         out_dfs.mc_params = params.reshape(nmc, n_samples, len(names))
 
+        # the record of the mc() factors: one column per factor, or per factor and
+        # tracer ("_mc_0 He") where it is drawn for each tracer
+        fast = self.model_function.fast
+        mc_columns, mc_descriptions = {}, dict(fast.mc_descriptions)
+        for name, values in factors.items():
+            if "tracers" in fast.mc_share[name]:
+                mc_columns[name] = values[:, 0]
+                continue
+            for t, tr in enumerate(tracers):
+                mc_columns[f"{name} {tr}"] = values[:, t]
+                mc_descriptions[f"{name} {tr}"] = f"{fast.mc_descriptions[name]}, {tr}"
+
         # the record of every fit: what went in, and what came out
         sample_index = out_dfs.index
         groups = {
             "drawn": {t: obs[:, i] for i, t in enumerate(tracers)} | fixed,
-            "mc": factors,
+            "mc": mc_columns,
             "fitted": {r: params[:, i] for i, r in enumerate(names)},
             "fit": {
                 "chi2": np.sum(result.residuals**2, axis=1),
@@ -1123,14 +1156,13 @@ class TracerModel:
             ),
         ).sort_index()
 
-        fast = self.model_function.fast
         out_dfs.units = {r: self.default_units_in[r] for r in names}
         out_dfs.model_name = self.model_function.__name__
         out_dfs.summary = mc_fit_summary(
             out_dfs.draws,
             self.model_function.__name__,
             out_dfs.units,
-            fast.mc_descriptions,
+            mc_descriptions,
             fast.mc_shared,
         )
         print(out_dfs.summary)
