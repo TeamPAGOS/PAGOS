@@ -114,7 +114,7 @@ Increasing the uncertainty will, naturally, increase the variation attribution. 
 
 
 ## Sharing across samples/tracers
-By default, when you run `fit_dataframe` with an `nmc` argument, the draws are unique for each tracer but _shared across samples_. This means each sample is perturbed by the exact same `nmc` normal draws. So, by default, there will be built-in 100% correlations **between samples**. This should not be a problem unless relationships between the samples are relevant to you. In that case, you can force independent draws for every sample with the `share` argument. By default, `share` is set to `("samples",)`, but can take any of the following values:
+By default, when you run `fit_dataframe` with an `nmc` argument, the draws are unique for each tracer but _shared across samples_. This means each sample is perturbed by the exact same `nmc` normal draws. So, by default, there will be built-in correlations **between samples**. This should not be a problem unless relationships between the samples are relevant to you. In that case, you can force independent draws for every sample with the `share` argument. By default, `share` is set to `("samples",)`, but can take any of the following values:
 
 | syntax | behaviour | aliases |
 |---|---|---|
@@ -124,7 +124,7 @@ By default, when you run `fit_dataframe` with an `nmc` argument, the draws are u
 | `mc(..., share=())` | Share nothing: independent draws for every sample and tracer | `None`, `""` |
 
 ## Overwriting Internal MC
-If MC behaviour is already defined internally to a function, but you wish to overwrite it from the outside, you can do so using `fixmc`. This "turns off" all internal `mc` calls to the function that it wraps. As an example, imagine we build upon the UA model that we defined earlier:
+If MC behaviour is already defined internally to a function, but you wish to overwrite it from the outside, you can do so using `fixmc`. This "turns off" all internal `mc` calls to the expression that it wraps. As an example, imagine we build upon the UA model that we defined earlier:
 ```py
 from pagos.gas import get_ice_frac_coeff
 from pagos.core import fixmc
@@ -139,7 +139,9 @@ def dwarf_mc(gas, T, S, p, omega, zeta):
 
 dwarf_mc_mod = TracerModel(dwarf_mc)
 ```
-(this is the DWARF model from [Hubner et al. 2026](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2025JC023940))
+(this is the DWARF model from [Hubner et al. 2026](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2025JC023940)). The `fixmc` wrapper overrides the `mc` wrapper inside `ua_mc` that was defined previously. Now, that internal `mc` call will not occur and variation will happen purely _after_ calculation of the whole function, around a relative error of 1%.
+
+Running the fit shows structural correlations between the ice fractionation coefficient (`k`) and the parameters, and the new `fixmc` line and the parameters. Crucially, there is no longer a correlation for the internal `mc` call of `ua_mc`.
 
 ```py
 init_guesses = {"T": 10, "omega": 0.1, "zeta": 1e-4}
@@ -149,7 +151,7 @@ fit_dwarf_mc = dwarf_mc_mod.fit_dataframe(data=dataset,
                                           tracers=tracers,
                                           nmc=10000)
 ```
-```
+``` { .text .scrollable }
 Monte Carlo fit summary: dwarf_mc, fitted T, omega, zeta
 20 samples x 10000 draws = 200000 fits: 200000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
 
@@ -193,3 +195,6 @@ Pearson r² between each source of uncertainty and each fitted parameter, median
   fixmc(0.01)(ua_...) on line 9, Kr    0.00 (0.00 to 0.01)    0.01 (0.00 to 0.06)    0.00 (0.00 to 0.03)
   fixmc(0.01)(ua_...) on line 9, Xe    0.12 (0.08 to 0.21)    0.05 (0.03 to 0.10)    0.05 (0.03 to 0.10)
 ```
+
+!!! note
+    `fixmc(0)(...)` turns off all MC inside the expression it wraps, without adding any variation of its own. For example, writing `c_ua = fixmc(0)(ua_mc(gas, T, S, p, zeta))` in `dwarf_mc` evaluates `ua_mc` as if it had no `mc` call. Neither the `fixmc` line nor the `mc` inside `ua_mc` then appears in the fit summary.
