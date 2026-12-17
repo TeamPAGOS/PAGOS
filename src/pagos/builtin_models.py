@@ -306,7 +306,7 @@ def taylor_swif(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (str): _description_
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -343,7 +343,7 @@ def taylor_swift(
     R: float | PAGOSQuantity,
 ):
     """Taylor_SWIFT model from Hubner et al. 2026 (https://doi.org/10.1029/2025JC023940).
-    * C = [1 - R(κ - 1)] [Cₑ(T, S, p) + Aχ]
+    * C = [1 - R(κ² - 1)] [Cₑ(T, S, p) + Aχ]
         * Cₑ(T, S, p) = equilibrium concentration at water recharge temperature T, salinity S and air pressure p
         * R = dimensionless fraction of remaining ice after surface water freezing/melting
         * A = excess air in same units as Cₑ
@@ -357,7 +357,7 @@ def taylor_swift(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (str): _description_
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
@@ -406,12 +406,12 @@ def dwarf(
         **default units out** — mol_gas/kg
 
     Args:
-        gas (str): _description_
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
-        ζ (float | PAGOSQuantity): Total excess air
-        ω (float | PAGOSQuantity): Dimensionless freeze-to-flush rate ratio
+        zeta (float | PAGOSQuantity): Total excess air
+        omega (float | PAGOSQuantity): Dimensionless freeze-to-flush rate ratio
     """
     kappa = get_ice_frac_coeff(gas)
     chi = abn(gas)
@@ -454,20 +454,18 @@ def qs_dwarf(
         * χ = atmospheric abundance of given gas
         * κ = ice fractionation coefficient of given gas
 
-    Fractionation occurs on melting, leading to a quadratic kappa-signature.
-
     ## Units
         **default units in** — `T`: °C, `T_m`: °C, `S`: ‰, `p`: atm, `zeta`: mol/kg, `omega`: dimensionless
         **default units out** — mol_gas/kg
 
     Args:
-        gas (str): _description_
+        gas (str): Gas whose concentration should be calculated
         T (float | PAGOSQuantity): Inflow temperature of the water
         T_m (float | PAGOSQuantity): In-situ temperature of the water
         S (float | PAGOSQuantity): Salinity of the water
         p (float | PAGOSQuantity): Pressure over the water
-        ζ (float | PAGOSQuantity): Total excess air
-        ω (float | PAGOSQuantity): Dimensionless freeze-to-flush rate ratio
+        zeta (float | PAGOSQuantity): Total excess air
+        omega (float | PAGOSQuantity): Dimensionless freeze-to-flush rate ratio
     """
     kappa = get_ice_frac_coeff(gas)
     chi = abn(gas)
