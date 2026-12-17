@@ -15,7 +15,7 @@ def ua(gas, T, S, p, A):
     return calc_Ceq(gas, T, S, p) + A * abn(gas)
 ```
 
-The values returned by `calc_Ceq` for the noble gases come from [Jenkins et al. 2019](https://www.sciencedirect.com/science/article/pii/S0304420318303037?via%3Dihub), who state that their forumlae are accurate to within 0.10% for temperatures between 0 to 35 °C and salinities between 0 and 40 permille. Let's imagine you are more sceptical of this and decide to use a 0.5% uncertainty. How can we include this 0.5%?
+The values returned by `calc_Ceq` for the noble gases come from [Jenkins et al. 2019](https://www.sciencedirect.com/science/article/pii/S0304420318303037?via%3Dihub), who state that their formulae are accurate to within 0.10% for temperatures between 0 to 35 °C and salinities between 0 and 40 permille. Let's imagine you are more sceptical of this and decide to use a 0.5% uncertainty. How can we include this 0.5%?
 
 ```py
 from pagos.gas import calc_Ceq, abn
@@ -33,7 +33,7 @@ ua_mc_mod = TracerModel(ua_mc)
 ```
 Above we see the solution. PAGOS provides a function, `mc`, which acts as a marker for the fit procedure. Each value wrapped in `mc(std)(...)` will be varied according to a normal distribution on every MC draw, such that it emulates a quantity with a relative error of `std`. In the above example, the equilibrium concentration is varied such that its relative error is 0.5%.
 
-Fitting the new model regularly with `.fit` will not perform MC fitting and will provide the same answers as for the unchanged model:
+Fitting the new model regularly with `.fit`/`.fit_dataframe` will not perform MC fitting and will provide the same answers as for the unchanged model:
 
 ```py
 # dataset and tracers as in the Monte Carlo Fitting chapter
@@ -112,6 +112,27 @@ Increasing the uncertainty will, naturally, increase the variation attribution. 
   mc(0.02)(cal...) on line 9, Xe    0.31 (0.10 to 0.58)    0.01 (0.00 to 0.02)
 ```
 
+
+!!! warning "Structural correlations"
+    If an `mc` call is evaluated several times in one evaluation of the model (in a loop or a comprehension), all passes use **one** factor, so they vary together. For example, in a model of equal parts of water equilibrated at salinities `S` and `S / 2`:
+    ```py
+    @unit_aware(
+        {"gas": None, "T": "degC", "S": "permille", "p": "atm", "A": "mol/kg"}, "mol_gas/kg"
+    )
+    def ua_mix(gas, T, S, p, A):
+        # equal parts of water equilibrated at salinity S and at S / 2
+        parts = [mc(0.005)(calc_Ceq(gas, T, S_part, p)) for S_part in (S, S / 2)]
+        return (parts[0] + parts[1]) / 2 + A * abn(gas)
+    ```
+    both parts are multiplied by the same factor in each draw. The fit summary then ends with a warning:
+    ```
+    Structural (WARNING: could cause unwanted correlations in your results!):
+      mc(0.005)(cal...) on line 6: one factor for all passes of the comprehension on line 6
+    ```
+    This is not necessarily wrong: if the 0.5% is a systematic error of `calc_Ceq`, both parts should share it. If the parts should vary independently, write a separate `mc` call for each:
+    ```py
+    ceq = (mc(0.005)(calc_Ceq(gas, T, S, p)) + mc(0.005)(calc_Ceq(gas, T, S / 2, p))) / 2
+    ```
 
 ## Sharing across samples/tracers
 By default, when you run `fit_dataframe` with an `nmc` argument, the draws are unique for each tracer but _shared across samples_. This means each sample is perturbed by the exact same `nmc` normal draws. So, by default, there will be built-in correlations **between samples**. This should not be a problem unless relationships between the samples are relevant to you. In that case, you can force independent draws for every sample with the `share` argument. By default, `share` is set to `("samples",)`, but can take any of the following values:

@@ -233,6 +233,11 @@ Let's say we have the following data:
 
 Each tracer has a column for its values and an `err` column for their errors. Note the `p unit` column: the pressures are given in mbar, not in the model's default units of atm.
 
+!!! note "Formatting"
+    PAGOS includes a relatively powerful parser to automatically detect measurement errors and units. The name of the tracer/regressor must be identical in the error or units column (`S` and `S err` will parse, but `S` and `Salinity err` will not). The recognised error indicators are `err`, `errs`, `error`, `errors`, `uncertainty`, `uncertainties`, `sigma`, `sigmas`, `err.`, `err.s`, `Err`, `Errs`, `Error`, `Errors`, `Uncertainty`, `Uncertainties`, `Sigma`, `Sigmas`, `Err.`, `Err.s` and can be placed (with a space) before or after the tracer/regressor name. The recognised unit indicators are `unit`, `units`, `dim`, `dims`, `dimension`, `dimensions`, `dim.`, `dim.s`, `Unit`, `Units`, `Dim`, `Dims`, `Dimension`, `Dimensions`, `Dim.`, `Dim.s`.
+
+    NB: parameter names to the function should not have names that clash with these indicators, e.g. a parameter for potential density called `"sigma"`.
+
 To fit all the samples (rows) with our UA model in one command, we use `fit_dataframe`, with much the same structure as `fit`. The fixed regressors (`S` and `p`) are taken from the columns of the `DataFrame`:
 
 ```py
@@ -310,7 +315,7 @@ fitdf_ce = ce_model.fit_dataframe(data=measdata,
                                   regr_to_fit_bounds=bounds,
                                   tracers=noblegases)
 ```
-The bounds keep `A` and `F` from becoming negative. Without them, the fit of sample 6 runs away to $A \approx 0$ and $F \approx 18000$: their product stays about the same, so the fit is just as good, but it makes no physical sense. This produces the following output:
+The bounds keep `A` and `F` from becoming negative. Without them, the fit of sample 6 runs away to $A \approx 0$ and $F \approx 18000$: their product stays about the same, so the fit is just as good, but it makes no physical sense (NB: initial guesses outside the bounds raise a `ValueError`). This produces the following output:
 ```
 FIT WARNING: No columns found for the unit on He, Ne, Ar, Kr and Xe, assuming the default units of the function return (mol_gas/kg).
 FIT WARNING: No columns found for the unit of S, assuming the default units in for the function (‰).

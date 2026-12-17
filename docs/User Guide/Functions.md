@@ -147,6 +147,8 @@ The `default_units_in` argument does two things:
 
 Similarly, `units_out` converts the output. As it happens, the return value of `calc_dens` is already in kg m⁻³, so the conversion does nothing.
 
+NB: every key of `default_units_in` must be a parameter of the function. A misspelt or renamed key raises a `ValueError`.
+
 We can see the action of the decorator summarised in the following:
 ```py
 >>> calc_dens(4, 25) == calc_dens(pQ(4, "degC"), pQ(25, "permille")) == calc_dens(pQ(277.15, "K"), pQ(2.5, "percent"))

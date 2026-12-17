@@ -199,6 +199,8 @@ plt.show()
 ![Monte Carlo results of the UA fit for sample 0](../img/ua_mc_sample0.png)
 In the plot, we can see that the distributions are remarkably Gaussian in shape (the red lines show perfect Gaussian distributions with standard deviation equal to that of the fit parameter distributions). We also can see that, for this sample, there is no correlation between fitted variables. The distributions for all other samples look similar to this, as it turns out for this data set.
 
+To change the number of bins displayed per (1D) histogram, pass `bins=<# bins>` as an argument to `plot_correlations`.
+
 ## Experimenting with different models
 We may now decide that the UA model is not the most appropriate model to use (indeed it is not, as we generated the data using CE - but the imaginary scientist performing the analysis here doesn't know this, of course). The astute researcher now decides to run an analysis using the CE model:
 ```py
@@ -335,3 +337,28 @@ Note that the initial guess for `F` must now lie within its bounds, so we lower 
 
 ![Monte Carlo results of the CE fit for sample 4, with T bounded to below 20 °C and F to below 0.15](../img/ce_mc_sample4_TF_bounded.png)
 Now no draws end up on the island or against the upper bounds, and the distributions are close to Gaussian again. The standard deviation of `T` is 0.88 °C, in line with the 0.86 °C of the single fit.
+
+## Exporting the generated data
+For further analysis, you may wish to export your MC draws. This can be done with `get_draws()`, which returns a DataFrame, indexed by sample and draw, which can be further manipulated or exported as a csv, etc. The columns are organised into: `drawn`, the drawn inputs; `mc`, the factors manually drawn with `mc()` or `fixmc()` (see [the next section](./Structural%20MC.md)); `fitted`, the fitted parameters; and `fit`, the fit quality information (χ², red. χ², MINPACK info code and # function evaluations).
+```py
+mc_draws_ua = fit_ua_mc.get_draws()
+print(mc_draws_ua)
+```
+```
+                    drawn                          ...       fit
+                       He            Ne        Ar  ... red. chi2 info nfev
+sample draw                                        ...
+0      0     3.251764e-09  1.303633e-08  0.000018  ...  2.443081    3   16
+       1     3.231689e-09  1.308612e-08  0.000018  ...  1.510309    1   10
+       2     3.273811e-09  1.318118e-08  0.000018  ...  1.430896    1   10
+       3     3.354440e-09  1.308688e-08  0.000019  ...  0.341521    1   13
+       4     3.359162e-09  1.311087e-08  0.000018  ...  1.404736    1   13
+...                   ...           ...       ...  ...       ...  ...  ...
+19     9995  2.361918e-09  9.750539e-09  0.000017  ...  1.156911    1   10
+       9996  2.438863e-09  1.040450e-08  0.000017  ...  1.302271    1   10
+       9997  2.346915e-09  9.731397e-09  0.000017  ...  1.673540    1   10
+       9998  2.363496e-09  9.935886e-09  0.000017  ...  4.546476    1   10
+       9999  2.382400e-09  1.001239e-08  0.000017  ...  2.805114    1   10
+
+[200000 rows x 13 columns]
+```
