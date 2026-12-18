@@ -1,0 +1,1459 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="PAGOS Documentation">
+      
+      
+      
+        <link rel="canonical" href="https://teampagos.github.io/pagos/User%20Guide/Monte%20Carlo%20Fitting/">
+      
+      
+        <link rel="prev" href="../Modelling/">
+      
+      
+        <link rel="next" href="../Structural%20MC/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../img/PAGOS_Logo_GO.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Monte Carlo Fitting - PAGOS</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M13%209h-2V7h2m0%2010h-2v-6h2m-1-9A10%2010%200%200%200%202%2012a10%2010%200%200%200%2010%2010%2010%2010%200%200%200%2010-10A10%2010%200%200%200%2012%202%22/%3E%3C/svg%3E');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="cyan">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#monte-carlo-fitting" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="PAGOS" class="md-header__button md-logo" aria-label="PAGOS" data-md-component="logo">
+      
+  <img src="../../img/PAGOS_Logo_New.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            PAGOS
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Monte Carlo Fitting
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="cyan"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="cyan"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+          <a href="javascript:void(0)" class="md-search__icon md-icon" title="Share" aria-label="Share" data-clipboard data-clipboard-text="" data-md-component="search-share" tabindex="-1">
+            
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91s2.92-1.3 2.92-2.91A2.92 2.92 0 0 0 18 16.08"/></svg>
+          </a>
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/TeamPAGOS/PAGOS" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    PAGOS
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="PAGOS" class="md-nav__button md-logo" aria-label="PAGOS" data-md-component="logo">
+      
+  <img src="../../img/PAGOS_Logo_New.svg" alt="logo">
+
+    </a>
+    PAGOS
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/TeamPAGOS/PAGOS" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    PAGOS
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../Getting%20Started/Usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Quantities%20and%20Magnitudes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quantities and Magnitudes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Non-Multiplicative%20Quantities/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Non-Multiplicative Quantities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Fast%20Calculations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fast Calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Modelling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monte Carlo Fitting
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monte Carlo Fitting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#foreword" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Foreword
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#simple-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Simple example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#local-minima" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local minima
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exporting-the-generated-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exporting the generated data
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Structural%20MC/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Structural MC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Built-in%20Models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Built-in Models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Development
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../Development/Contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#foreword" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Foreword
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#simple-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Simple example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#local-minima" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Local minima
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exporting-the-generated-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exporting the generated data
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../Quantities%20and%20Magnitudes/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    User Guide
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="monte-carlo-fitting">Monte Carlo Fitting</h1>
+<h2 id="foreword">Foreword</h2>
+<p>PAGOS provides the capability to use Monte Carlo fitting. It is rather primitive in its conception: for any given model, wiggle the input data according to normal distributions, fit the model to each wiggled dataset, and return the distributions of results.</p>
+<p>This is not the fastest way of performing MC analysis (as opposed to, e.g. Hamiltonian MCMC), but it works and is very generalisable to the models possible in PAGOS. You may have already seen the example in the <a href="../Modelling/#investigating-with-monte-carlo-fitting">Modelling chapter</a>. This will provide a more comprehensive overview.</p>
+<h2 id="simple-example">Simple example</h2>
+<p>A simple example will rely on data produced by the CE model.
+<div class="language-py highlight"><pre><span></span><code><span id="__span-0-1"><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+</span><span id="__span-0-2"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-0-3">
+</span><span id="__span-0-4"><span class="n">dataset</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"path/to/data.csv"</span><span class="p">)</span>
+</span><span id="__span-0-5">
+</span><span id="__span-0-6"><span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1">            S     S err            p  ...        Kr err            Xe        Xe err
+</span><span id="__span-1-2">0   18.255645  0.241868   993.638645  ...  9.158753e-10  1.254547e-08  1.444456e-10
+</span><span id="__span-1-3">1   15.079320  0.095734  1000.214084  ...  9.764498e-10  8.489488e-09  1.404611e-10
+</span><span id="__span-1-4">2   23.642249  0.258924   994.350659  ...  8.374371e-10  9.568314e-09  1.642157e-10
+</span><span id="__span-1-5">3    0.444942  0.004057   996.531538  ...  1.100679e-09  1.168670e-08  1.790330e-10
+</span><span id="__span-1-6">4   15.821289  0.198382   979.294365  ...  1.503887e-09  1.169093e-08  1.853064e-10
+</span><span id="__span-1-7">5   12.849962  0.072561   998.726009  ...  9.008258e-10  8.347869e-09  9.907968e-11
+</span><span id="__span-1-8">6    6.873791  0.075694   999.070395  ...  8.202240e-10  7.276907e-09  8.553942e-11
+</span><span id="__span-1-9">7   21.136338  0.282548   998.779443  ...  8.778917e-10  1.222219e-08  2.127214e-10
+</span><span id="__span-1-10">8   15.157161  0.171915  1003.165507  ...  8.000470e-10  8.979374e-09  1.012553e-10
+</span><span id="__span-1-11">9   10.440931  0.086238  1000.336667  ...  1.476345e-09  1.157776e-08  1.974843e-10
+</span><span id="__span-1-12">10   7.417581  0.084715   990.907543  ...  8.223387e-10  7.138157e-09  7.614138e-11
+</span><span id="__span-1-13">11  30.796652  0.256574  1005.698776  ...  1.041937e-09  6.961013e-09  9.579373e-11
+</span><span id="__span-1-14">12  28.364678  0.326168   992.578690  ...  1.059127e-09  7.606611e-09  7.878168e-11
+</span><span id="__span-1-15">13  21.263164  0.133428   999.586078  ...  7.005920e-10  7.704425e-09  1.273853e-10
+</span><span id="__span-1-16">14  12.231479  0.094211  1001.616876  ...  1.040860e-09  9.958237e-09  1.283549e-10
+</span><span id="__span-1-17">15  33.088895  0.176536   996.364366  ...  8.104129e-10  6.703121e-09  9.979828e-11
+</span><span id="__span-1-18">16  19.596126  0.115136  1006.820632  ...  7.544287e-10  9.726914e-09  1.219749e-10
+</span><span id="__span-1-19">17  14.821245  0.159763   998.649360  ...  8.252045e-10  1.061978e-08  1.624014e-10
+</span><span id="__span-1-20">18  31.261753  0.230600   997.305181  ...  1.277428e-09  9.747558e-09  1.635627e-10
+</span><span id="__span-1-21">19  11.269918  0.113567   994.126637  ...  1.573405e-09  1.232088e-08  1.433262e-10
+</span><span id="__span-1-22">
+</span><span id="__span-1-23">[20 rows x 14 columns]
+</span></code></pre></div></p>
+<p>We will imagine the scenario where we have just received these data, with no knowledge of which particular model would be apt. We also state from the beginning that:
+1. Our tracer concentration measurements are in cc<sub>STP</sub>/g
+2. Our salinity measurements are in permille
+3. Our pressure measurements are in mbar</p>
+<p>We start by testing the UA model. PAGOS comes equipped with UA built-in, so we can just call it up and fit it directly:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-2-1"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.builtin_models</span><span class="w"> </span><span class="kn">import</span> <span class="n">ua_model</span>
+</span><span id="__span-2-2">
+</span><span id="__span-2-3"><span class="n">tracers</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"He"</span><span class="p">,</span> <span class="s2">"Ne"</span><span class="p">,</span> <span class="s2">"Ar"</span><span class="p">,</span> <span class="s2">"Kr"</span><span class="p">,</span> <span class="s2">"Xe"</span><span class="p">]</span>
+</span><span id="__span-2-4">
+</span><span id="__span-2-5"><span class="c1"># the data carry no units of their own, so we state them in unit columns</span>
+</span><span id="__span-2-6"><span class="n">dataset</span><span class="p">[</span><span class="s2">"S unit"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"permille"</span>
+</span><span id="__span-2-7"><span class="n">dataset</span><span class="p">[</span><span class="s2">"p unit"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"mbar"</span>
+</span><span id="__span-2-8"><span class="k">for</span> <span class="n">tracer</span> <span class="ow">in</span> <span class="n">tracers</span><span class="p">:</span>
+</span><span id="__span-2-9">    <span class="n">dataset</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tracer</span><span class="si">}</span><span class="s2"> unit"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"ccSTP_g/g"</span>
+</span><span id="__span-2-10">
+</span><span id="__span-2-11"><span class="n">init_guesses</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"T"</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">:</span> <span class="mf">1e-4</span><span class="p">}</span>
+</span><span id="__span-2-12">
+</span><span id="__span-2-13"><span class="n">fit_ua</span> <span class="o">=</span> <span class="n">ua_model</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-2-14">                                <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-2-15">                                <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">)</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1">OUTPUT:
+</span><span id="__span-3-2">
+</span><span id="__span-3-3">Fit summary: ua, fitted T, A
+</span><span id="__span-3-4">20 samples: 20 fits succeeded, 0 failed
+</span><span id="__span-3-5">
+</span><span id="__span-3-6">Results per sample (value ± standard error):
+</span><span id="__span-3-7">              T [°C]          A [mol/kg] red. χ² (3 dof)
+</span><span id="__span-3-8">sample                                                  
+</span><span id="__span-3-9">0        7.96 ± 0.25  (2.693 ± 0.050)e-4            0.59
+</span><span id="__span-3-10">1       20.12 ± 0.41    (6.36 ± 0.33)e-5            1.47
+</span><span id="__span-3-11">2       14.55 ± 0.35  (1.504 ± 0.041)e-4            0.96
+</span><span id="__span-3-12">3       13.95 ± 0.31    (8.67 ± 0.41)e-5            0.70
+</span><span id="__span-3-13">4       13.22 ± 0.44  (8.806 ± 0.074)e-4            2.37
+</span><span id="__span-3-14">5       21.48 ± 0.32  (1.487 ± 0.039)e-4            9.87
+</span><span id="__span-3-15">6       27.85 ± 0.37    (2.56 ± 0.31)e-5            1.51
+</span><span id="__span-3-16">7        7.64 ± 0.28    (8.54 ± 0.24)e-5            2.81
+</span><span id="__span-3-17">8       19.05 ± 0.29  (1.455 ± 0.035)e-4            2.32
+</span><span id="__span-3-18">9       11.58 ± 0.37    (1.91 ± 0.25)e-5            0.35
+</span><span id="__span-3-19">... and 10 more samples (see get_results())
+</span><span id="__span-3-20">
+</span><span id="__span-3-21">Correlation between fitted parameters (from the covariance matrix), median over samples (min to max):
+</span><span id="__span-3-22">  T - A: 0.29 (0.25 to 0.34)
+</span></code></pre></div></p>
+<p>We can look at the entire batch of results like so:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-4-1"><span class="o">&gt;&gt;&gt;</span> <span class="n">fit_ua</span><span class="o">.</span><span class="n">get_results</span><span class="p">()</span>
+</span><span id="__span-4-2">            <span class="n">T</span>     <span class="n">T</span> <span class="n">err</span>         <span class="n">A</span>     <span class="n">A</span> <span class="n">err</span>  <span class="n">red</span><span class="o">.</span> <span class="n">chi2</span>
+</span><span id="__span-4-3"><span class="mi">0</span>    <span class="mf">7.962212</span>  <span class="mf">0.246790</span>  <span class="mf">0.000269</span>  <span class="mf">0.000005</span>   <span class="mf">0.591624</span>
+</span><span id="__span-4-4"><span class="mi">1</span>   <span class="mf">20.117001</span>  <span class="mf">0.406820</span>  <span class="mf">0.000064</span>  <span class="mf">0.000003</span>   <span class="mf">1.466200</span>
+</span><span id="__span-4-5"><span class="mi">2</span>   <span class="mf">14.547024</span>  <span class="mf">0.353053</span>  <span class="mf">0.000150</span>  <span class="mf">0.000004</span>   <span class="mf">0.955298</span>
+</span><span id="__span-4-6"><span class="mi">3</span>   <span class="mf">13.948303</span>  <span class="mf">0.310790</span>  <span class="mf">0.000087</span>  <span class="mf">0.000004</span>   <span class="mf">0.696311</span>
+</span><span id="__span-4-7"><span class="mi">4</span>   <span class="mf">13.222497</span>  <span class="mf">0.438369</span>  <span class="mf">0.000881</span>  <span class="mf">0.000007</span>   <span class="mf">2.368314</span>
+</span><span id="__span-4-8"><span class="mi">5</span>   <span class="mf">21.475064</span>  <span class="mf">0.319299</span>  <span class="mf">0.000149</span>  <span class="mf">0.000004</span>   <span class="mf">9.873693</span>
+</span><span id="__span-4-9"><span class="mi">6</span>   <span class="mf">27.854537</span>  <span class="mf">0.370230</span>  <span class="mf">0.000026</span>  <span class="mf">0.000003</span>   <span class="mf">1.505155</span>
+</span><span id="__span-4-10"><span class="mi">7</span>    <span class="mf">7.637998</span>  <span class="mf">0.278242</span>  <span class="mf">0.000085</span>  <span class="mf">0.000002</span>   <span class="mf">2.812021</span>
+</span><span id="__span-4-11"><span class="mi">8</span>   <span class="mf">19.046819</span>  <span class="mf">0.290568</span>  <span class="mf">0.000146</span>  <span class="mf">0.000003</span>   <span class="mf">2.323816</span>
+</span><span id="__span-4-12"><span class="mi">9</span>   <span class="mf">11.579719</span>  <span class="mf">0.373228</span>  <span class="mf">0.000019</span>  <span class="mf">0.000002</span>   <span class="mf">0.351508</span>
+</span><span id="__span-4-13"><span class="mi">10</span>  <span class="mf">28.252252</span>  <span class="mf">0.350835</span>  <span class="mf">0.000021</span>  <span class="mf">0.000002</span>   <span class="mf">0.198499</span>
+</span><span id="__span-4-14"><span class="mi">11</span>  <span class="mf">26.412426</span>  <span class="mf">0.485863</span>  <span class="mf">0.000271</span>  <span class="mf">0.000004</span>   <span class="mf">1.261905</span>
+</span><span id="__span-4-15"><span class="mi">12</span>  <span class="mf">20.465083</span>  <span class="mf">0.316570</span>  <span class="mf">0.000019</span>  <span class="mf">0.000002</span>   <span class="mf">1.471780</span>
+</span><span id="__span-4-16"><span class="mi">13</span>  <span class="mf">21.740517</span>  <span class="mf">0.374907</span>  <span class="mf">0.000065</span>  <span class="mf">0.000003</span>   <span class="mf">4.311149</span>
+</span><span id="__span-4-17"><span class="mi">14</span>  <span class="mf">15.182185</span>  <span class="mf">0.291042</span>  <span class="mf">0.000127</span>  <span class="mf">0.000004</span>   <span class="mf">7.638494</span>
+</span><span id="__span-4-18"><span class="mi">15</span>  <span class="mf">23.908042</span>  <span class="mf">0.394812</span>  <span class="mf">0.000095</span>  <span class="mf">0.000003</span>   <span class="mf">3.226927</span>
+</span></code></pre></div></p>
+<p>The relative errors of the fitted A range from 1-13%, and for T they are ~0.12% (when normalised to kelvin), so there's quite some variation here. Also, we can see that a few samples, particularly samples 5 and 14, have pretty large reduced χ² values.</p>
+<p>Let us use a Monte Carlo procedure to see how sensitive our fit is to measurement errors. We can do this by including an <code>nmc=...</code> argument, which specifies the number of Monte Carlo draws. We can safely choose 10,000:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-5-1"><span class="n">fit_ua_mc</span> <span class="o">=</span> <span class="n">ua_model</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-5-2">                                   <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-5-3">                                   <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">,</span>
+</span><span id="__span-5-4">                                   <span class="n">nmc</span><span class="o">=</span><span class="mi">10000</span><span class="p">)</span>
+</span></code></pre></div>
+This should take around 5 seconds for this model and these data, and the result looks like:
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1">Monte Carlo fit summary: ua, fitted T, A
+</span><span id="__span-6-2">20 samples x 10000 draws = 200000 fits: 200000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
+</span><span id="__span-6-3">
+</span><span id="__span-6-4">Results per sample (mean ± standard deviation of the draws):
+</span><span id="__span-6-5">              T [°C]          A [mol/kg]
+</span><span id="__span-6-6">sample
+</span><span id="__span-6-7">0        7.97 ± 0.30  (2.692 ± 0.053)e-4
+</span><span id="__span-6-8">1       20.13 ± 0.43    (6.36 ± 0.36)e-5
+</span><span id="__span-6-9">2       14.55 ± 0.36  (1.505 ± 0.041)e-4
+</span><span id="__span-6-10">3       13.95 ± 0.33    (8.66 ± 0.42)e-5
+</span><span id="__span-6-11">4       13.23 ± 0.51  (8.805 ± 0.078)e-4
+</span><span id="__span-6-12">5       21.48 ± 0.33  (1.487 ± 0.040)e-4
+</span><span id="__span-6-13">6       27.86 ± 0.37    (2.56 ± 0.32)e-5
+</span><span id="__span-6-14">7        7.64 ± 0.30    (8.54 ± 0.27)e-5
+</span><span id="__span-6-15">8       19.05 ± 0.30  (1.455 ± 0.035)e-4
+</span><span id="__span-6-16">9       11.59 ± 0.39    (1.91 ± 0.27)e-5
+</span><span id="__span-6-17">... and 10 more samples (see get_results())
+</span><span id="__span-6-18">
+</span><span id="__span-6-19">Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
+</span><span id="__span-6-20">  T - A: 0.15 (-0.34 to 0.26)
+</span><span id="__span-6-21">
+</span><span id="__span-6-22">Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
+</span><span id="__span-6-23">                                  T                      A
+</span><span id="__span-6-24">  He (drawn)    0.02 (0.01 to 0.05)    0.71 (0.40 to 0.82)
+</span><span id="__span-6-25">  Ne (drawn)    0.00 (0.00 to 0.01)    0.13 (0.03 to 0.30)
+</span><span id="__span-6-26">  Ar (drawn)    0.12 (0.04 to 0.22)    0.00 (0.00 to 0.01)
+</span><span id="__span-6-27">  Kr (drawn)    0.25 (0.10 to 0.44)    0.00 (0.00 to 0.02)
+</span><span id="__span-6-28">  Xe (drawn)    0.42 (0.24 to 0.61)    0.02 (0.01 to 0.05)
+</span><span id="__span-6-29">  S (drawn)     0.01 (0.00 to 0.05)    0.00 (0.00 to 0.03)
+</span><span id="__span-6-30">  p (drawn)     0.11 (0.03 to 0.40)    0.11 (0.02 to 0.58)
+</span><span id="__span-6-31">  ```
+</span><span id="__span-6-32">  From this information we can see some things immediately:
+</span><span id="__span-6-33">  1. The mean values of the fits are very similar to the single, non-MC fit performed before.
+</span><span id="__span-6-34">  2. The standard deviations of the resultant distributions are slightly larger than the estimated fit errors from the single fit.
+</span><span id="__span-6-35">  3. Helium seems to have the largest influence over A, whereas Xe has the largest influence over T.
+</span><span id="__span-6-36">
+</span><span id="__span-6-37">The results can be accessed as before with `get_results()`:
+</span></code></pre></div></p>
+<blockquote>
+<blockquote>
+<blockquote>
+<p>fit_ua_mc.get_results()
+{'T': array([[ 8.18856509,  7.88017832,  8.17598508, ...,  8.08506972,
+         8.35313444,  7.92668021],
+       [20.79221526, 19.75307748, 20.14625452, ..., 19.97894899,
+        20.34842841, 20.0970622 ],
+       [14.94886412, 14.31225202, 14.53319084, ..., 14.60737203,
+        14.01838384, 14.06220112],
+       ...,
+       [12.80701067, 13.05952218, 12.62800133, ..., 12.61682703,
+        13.453767  , 13.07563885],
+       [10.96307286, 10.98264189, 11.07173664, ..., 11.60634636,
+        11.09567158, 10.9572239 ],
+       [ 9.21720488,  9.50024963,  8.78458541, ...,  9.43772206,
+         9.2768345 ,  9.07620343]], shape=(20, 10000)), 'A': array([[2.67964130e-04, 2.77996583e-04, 2.77401437e-04, ...,
+        2.70364119e-04, 2.67432836e-04, 2.65632487e-04],
+       [6.87233688e-05, 6.35253305e-05, 6.43417245e-05, ...,
+        6.64784774e-05, 6.51282501e-05, 6.43538565e-05],
+       [1.57692784e-04, 1.48881765e-04, 1.44792822e-04, ...,
+        1.47735065e-04, 1.54811399e-04, 1.47400816e-04],
+       ...,
+       [1.98005379e-05, 1.73128764e-05, 1.89031835e-05, ...,
+        1.75190300e-05, 1.79729402e-05, 2.07008746e-05],
+       [1.82642959e-05, 1.80545541e-05, 1.48731132e-05, ...,
+        2.27751501e-05, 1.93967136e-05, 1.86902045e-05],
+       [8.30646080e-05, 8.24727764e-05, 7.84086865e-05, ...,
+        9.44252396e-05, 8.43499201e-05, 8.15064218e-05]],
+      shape=(20, 10000))}
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1">We can see that this is an unwieldy mess, because it returns the entire arrays of MC results (in this case, two 10,000 x 20 arrays!).
+</span><span id="__span-7-2">
+</span><span id="__span-7-3">## Plotting distributions
+</span><span id="__span-7-4">You can plot histograms of your MC distributions like so:
+</span></code></pre></div>
+from matplotlib import pyplot as plt
+fit_ua_mc.plot_correlations(sample=0)
+plt.show()
+<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1">![Monte Carlo results of the UA fit for sample 0](../img/ua_mc_sample0.png)
+</span><span id="__span-8-2">In the plot, we can see that the distributions are remarkably Gaussian in shape (the red lines show perfect Gaussian distributions with standard deviation equal to that of the fit parameter distributions). We also can see that, for this sample, there is no correlation between fitted variables. The distributions for all other samples look similar to this, as it turns out for this data set.
+</span><span id="__span-8-3">
+</span><span id="__span-8-4">To change the number of bins displayed per (1D) histogram, pass `bins=&lt;# bins&gt;` as an argument to `plot_correlations`.
+</span><span id="__span-8-5">
+</span><span id="__span-8-6">## Experimenting with different models
+</span><span id="__span-8-7">We may now decide that the UA model is not the most appropriate model to use (indeed it is not, as we generated the data using CE - but the imaginary scientist performing the analysis here doesn't know this, of course). The astute researcher now decides to run an analysis using the CE model:
+</span><span id="__span-8-8">```py
+</span><span id="__span-8-9">from pagos.builtin_models import ce_model
+</span><span id="__span-8-10">
+</span><span id="__span-8-11">init_guesses = {"T": 10, "A": 1e-4, "F": 0.5}
+</span><span id="__span-8-12">bounds = {"A": (0, np.inf), "F": (0, np.inf)}
+</span><span id="__span-8-13">
+</span><span id="__span-8-14">fit_ce = ce_model.fit_dataframe(data=dataset,
+</span><span id="__span-8-15">                                regressors_to_fit=init_guesses,
+</span><span id="__span-8-16">                                regr_to_fit_bounds=bounds,
+</span><span id="__span-8-17">                                tracers=tracers)
+</span></code></pre></div>
+The bounds stop <code>A</code> and <code>F</code> from becoming negative, which would make no physical sense.
+<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1">OUTPUT:
+</span><span id="__span-9-2">
+</span><span id="__span-9-3">Fit summary: ce, fitted T, A, F
+</span><span id="__span-9-4">20 samples: 20 fits succeeded, 0 failed
+</span><span id="__span-9-5">
+</span><span id="__span-9-6">Results per sample (value ± standard error):
+</span><span id="__span-9-7">              T [°C]        A [mol/kg]                      F red. χ² (2 dof)
+</span><span id="__span-9-8">sample
+</span><span id="__span-9-9">0        8.12 ± 0.43    (3.2 ± 1.0)e-4            0.09 ± 0.16            0.78
+</span><span id="__span-9-10">1       20.12 ± 0.57       (6 ± 20)e-5    (4 ± 3853015812)e-9            2.20
+</span><span id="__span-9-11">2       15.52 ± 0.83    (4.3 ± 2.3)e-4            0.45 ± 0.13            0.17
+</span><span id="__span-9-12">3       13.95 ± 0.55       (9 ± 23)e-5  (1 ± 11625507392)e-11            1.04
+</span><span id="__span-9-13">4       14.86 ± 0.86  (1.12 ± 0.10)e-3          0.061 ± 0.021            0.32
+</span><span id="__span-9-14">5         24.5 ± 1.0  (1.05 ± 0.37)e-3          0.606 ± 0.035            2.50
+</span><span id="__span-9-15">6         28.3 ± 1.2       (6 ± 18)e-4            0.90 ± 0.11            1.88
+</span><span id="__span-9-16">7        8.33 ± 0.69    (4.9 ± 4.0)e-4            0.66 ± 0.11            2.70
+</span><span id="__span-9-17">8       20.04 ± 0.62    (4.3 ± 1.7)e-4          0.476 ± 0.094            1.38
+</span><span id="__span-9-18">9       11.63 ± 0.57    (1.2 ± 9.5)e-4              0.8 ± 1.2            0.51
+</span><span id="__span-9-19">... and 10 more samples (see get_results())
+</span><span id="__span-9-20">
+</span><span id="__span-9-21">Correlation between fitted parameters (from the covariance matrix), median over samples (min to max):
+</span><span id="__span-9-22">  T - A: 0.88 (0.51 to 1.00)
+</span><span id="__span-9-23">  T - F: 0.86 (-0.82 to 0.96)
+</span><span id="__span-9-24">  A - F: 1.00 (-1.00 to 1.00)
+</span></code></pre></div>
+The reduced χ² values of samples 5 and 14 have dropped, but some samples (e.g. 1, 3 and 9) have clearly not successfully fitted.</p>
+</blockquote>
+</blockquote>
+</blockquote>
+<p>Let us see what Monte Carlo makes of this:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-10-1"><span class="n">fit_ce_mc</span> <span class="o">=</span> <span class="n">ce_model</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-10-2">                                   <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-10-3">                                   <span class="n">regr_to_fit_bounds</span><span class="o">=</span><span class="n">bounds</span><span class="p">,</span>
+</span><span id="__span-10-4">                                   <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">,</span>
+</span><span id="__span-10-5">                                   <span class="n">nmc</span><span class="o">=</span><span class="mi">10000</span><span class="p">)</span>
+</span></code></pre></div>
+This takes around 30 seconds:
+<div class="language-text highlight"><pre><span></span><code><span id="__span-11-1">Monte Carlo fit summary: ce, fitted T, A, F
+</span><span id="__span-11-2">20 samples x 10000 draws = 200000 fits: 200000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
+</span><span id="__span-11-3">
+</span><span id="__span-11-4">Results per sample (mean ± standard deviation of the draws):
+</span><span id="__span-11-5">              T [°C]        A [mol/kg]              F
+</span><span id="__span-11-6">sample
+</span><span id="__span-11-7">0        8.21 ± 0.41  (3.45 ± 0.90)e-4    0.10 ± 0.10
+</span><span id="__span-11-8">1         20.8 ± 1.7         46 ± 1489    0.20 ± 0.32
+</span><span id="__span-11-9">2       15.61 ± 0.83    (4.7 ± 2.4)e-4    0.41 ± 0.16
+</span><span id="__span-11-10">3       14.13 ± 0.46      (3 ± 241)e-3    0.21 ± 0.27
+</span><span id="__span-11-11">4            20 ± 14    (2.6 ± 4.3)e-3  0.077 ± 0.059
+</span><span id="__span-11-12">5       24.57 ± 0.93  (1.11 ± 0.37)e-3  0.602 ± 0.032
+</span><span id="__span-11-13">6       28.42 ± 0.62         54 ± 2273    0.79 ± 0.32
+</span><span id="__span-11-14">7        8.39 ± 0.53    (5.4 ± 3.2)e-4    0.63 ± 0.13
+</span><span id="__span-11-15">8       20.09 ± 0.66    (4.5 ± 1.9)e-4    0.44 ± 0.14
+</span><span id="__span-11-16">9       11.73 ± 0.47         27 ± 1283    0.53 ± 0.46
+</span><span id="__span-11-17">... and 10 more samples (see get_results())
+</span><span id="__span-11-18">
+</span><span id="__span-11-19">Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
+</span><span id="__span-11-20">  T - A: 0.75 (-0.04 to 0.93)
+</span><span id="__span-11-21">  T - F: 0.60 (-0.12 to 0.89)
+</span><span id="__span-11-22">  A - F: 0.92 (0.18 to 1.00)
+</span><span id="__span-11-23">
+</span><span id="__span-11-24">Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
+</span><span id="__span-11-25">                                  T                      A                      F
+</span><span id="__span-11-26">  He (drawn)    0.00 (0.00 to 0.07)    0.00 (0.00 to 0.07)    0.05 (0.01 to 0.18)
+</span><span id="__span-11-27">  Ne (drawn)    0.01 (0.00 to 0.07)    0.01 (0.00 to 0.13)    0.04 (0.00 to 0.28)
+</span><span id="__span-11-28">  Ar (drawn)    0.08 (0.00 to 0.25)    0.08 (0.00 to 0.53)    0.26 (0.01 to 0.45)
+</span><span id="__span-11-29">  Kr (drawn)    0.01 (0.00 to 0.20)    0.01 (0.00 to 0.10)    0.00 (0.00 to 0.05)
+</span><span id="__span-11-30">  Xe (drawn)    0.60 (0.04 to 0.79)    0.08 (0.00 to 0.34)    0.17 (0.03 to 0.28)
+</span><span id="__span-11-31">  S (drawn)     0.00 (0.00 to 0.02)    0.00 (0.00 to 0.00)    0.00 (0.00 to 0.00)
+</span><span id="__span-11-32">  p (drawn)     0.01 (0.00 to 0.33)    0.00 (0.00 to 0.00)    0.00 (0.00 to 0.02)
+</span></code></pre></div>
+1. For most samples, <code>T</code> is about as well constrained as in the single fit, and is still mostly determined by Xe. Sample 4 is an exception.
+2. For samples 1, 6 and 9, the mean <code>A</code> is absurd (27 to 54 mol/kg!). A few draws run away to enormous <code>A</code>, and these dominate the mean and standard deviation. The medians, from <code>np.median(fit_ce_mc.get_results("A"), axis=1)</code>, are sensible: 6.6e-5, 6.3e-4 and 1.2e-4 mol/kg.
+3. <code>F</code> is mostly affected by Ar.</p>
+<p>Sample 5, which UA fitted worst, now looks like this:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-12-1"><span class="n">fit_ce_mc</span><span class="o">.</span><span class="n">plot_correlations</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+</span><span id="__span-12-2"><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</span></code></pre></div>
+<img alt="Monte Carlo results of the CE fit for sample 5" src="../../img/ce_mc_sample5.png" />
+The distributions are still roughly (in 1D) Gaussian, but unlike with UA, the fitted parameters are strongly correlated with one another: more excess air can be compensated by more fractionation and a higher temperature. Note also that the fitted <code>T</code> is about 3 °C higher than with UA, far outside the errors of either fit. The choice of model matters!</p>
+<h2 id="local-minima">Local minima</h2>
+<p>Sample 4 is not so well-behaved:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-13-1"><span class="n">fit_ce_mc</span><span class="o">.</span><span class="n">plot_correlations</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+</span><span id="__span-13-2"><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</span></code></pre></div>
+<img alt="Monte Carlo results of the CE fit for sample 4, with T unbounded" src="../../img/ce_mc_sample4_T_unbounded.png" />
+About 11% of the draws end up on an "island" far away from the rest, at around 60 °C, with an excess air of about 0.015 mol/kg and F ≈ 0.24. This is a local minimum of χ²: the draws on the island have a median χ² of 89, against 1.9 for the rest (close to the 2 degrees of freedom, as expected for a good fit). These draws push the standard deviation of <code>T</code> from 0.86 °C to 14 °C. A recharge temperature of 60 °C is not physically plausible, so we can bound <code>T</code> to below 40 °C to keep the fit off the island:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-14-1"><span class="n">bounds</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"T"</span><span class="p">:</span> <span class="p">(</span><span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="mi">40</span><span class="p">),</span> <span class="s2">"A"</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">),</span> <span class="s2">"F"</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)}</span>
+</span><span id="__span-14-2">
+</span><span id="__span-14-3"><span class="n">fit_ce_mc</span> <span class="o">=</span> <span class="n">ce_model</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-14-4">                                   <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-14-5">                                   <span class="n">regr_to_fit_bounds</span><span class="o">=</span><span class="n">bounds</span><span class="p">,</span>
+</span><span id="__span-14-6">                                   <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">,</span>
+</span><span id="__span-14-7">                                   <span class="n">nmc</span><span class="o">=</span><span class="mi">10000</span><span class="p">)</span>
+</span><span id="__span-14-8"><span class="n">fit_ce_mc</span><span class="o">.</span><span class="n">plot_correlations</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+</span><span id="__span-14-9"><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</span></code></pre></div>
+<img alt="Monte Carlo results of the CE fit for sample 4, with T bounded to below 40 °C" src="../../img/ce_mc_sample4_T_bounded.png" />
+The island is almost gone, and the 95% range of <code>T</code> has shrunk from 13–61 °C to 13.3–17.4 °C. Note, however, that some draws (2.2%) are now stuck against the bound at 40 °C. They still inflate the standard deviation to 3.8 °C, so it is worth looking at the plot rather than just the summary: the median and 95% range are more robust here.</p>
+<p>As a final attempt, we can bound both <code>T</code> and <code>F</code> pretty much to where we have seen the most samples are clustering.
+<div class="language-py highlight"><pre><span></span><code><span id="__span-15-1"><span class="n">init_guesses</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"T"</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">:</span> <span class="mf">1e-4</span><span class="p">,</span> <span class="s2">"F"</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">}</span>
+</span><span id="__span-15-2"><span class="n">bounds</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"T"</span><span class="p">:</span> <span class="p">(</span><span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="mi">20</span><span class="p">),</span> <span class="s2">"A"</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">),</span> <span class="s2">"F"</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mf">0.15</span><span class="p">)}</span>
+</span><span id="__span-15-3">
+</span><span id="__span-15-4"><span class="n">fit_ce_mc_4</span> <span class="o">=</span> <span class="n">ce_model</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="o">.</span><span class="n">loc</span><span class="p">[[</span><span class="mi">4</span><span class="p">]],</span>
+</span><span id="__span-15-5">                                     <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-15-6">                                     <span class="n">regr_to_fit_bounds</span><span class="o">=</span><span class="n">bounds</span><span class="p">,</span>
+</span><span id="__span-15-7">                                     <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">,</span>
+</span><span id="__span-15-8">                                     <span class="n">nmc</span><span class="o">=</span><span class="mi">10000</span><span class="p">)</span>
+</span><span id="__span-15-9"><span class="n">fit_ce_mc_4</span><span class="o">.</span><span class="n">plot_correlations</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+</span><span id="__span-15-10"><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</span></code></pre></div>
+Note that the initial guess for <code>F</code> must now lie within its bounds, so we lower it from 0.5 to 0.05.</p>
+<p><img alt="Monte Carlo results of the CE fit for sample 4, with T bounded to below 20 °C and F to below 0.15" src="../../img/ce_mc_sample4_TF_bounded.png" />
+Now no draws end up on the island or against the upper bounds, and the distributions are close to Gaussian again. The standard deviation of <code>T</code> is 0.88 °C, in line with the 0.86 °C of the single fit.</p>
+<h2 id="exporting-the-generated-data">Exporting the generated data</h2>
+<p>For further analysis, you may wish to export your MC draws. This can be done with <code>get_draws()</code>, which returns a DataFrame, indexed by sample and draw, which can be further manipulated or exported as a csv, etc. The columns are organised into: <code>drawn</code>, the drawn inputs; <code>mc</code>, the factors manually drawn with <code>mc()</code> or <code>fixmc()</code> (see <a href="../Structural%20MC/">the next section</a>); <code>fitted</code>, the fitted parameters; and <code>fit</code>, the fit quality information (χ², red. χ², MINPACK info code and # function evaluations).
+<div class="language-py highlight"><pre><span></span><code><span id="__span-16-1"><span class="n">mc_draws_ua</span> <span class="o">=</span> <span class="n">fit_ua_mc</span><span class="o">.</span><span class="n">get_draws</span><span class="p">()</span>
+</span><span id="__span-16-2"><span class="nb">print</span><span class="p">(</span><span class="n">mc_draws_ua</span><span class="p">)</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-17-1">                    drawn                          ...       fit
+</span><span id="__span-17-2">                       He            Ne        Ar  ... red. chi2 info nfev
+</span><span id="__span-17-3">sample draw                                        ...
+</span><span id="__span-17-4">0      0     3.251764e-09  1.303633e-08  0.000018  ...  2.443081    3   16
+</span><span id="__span-17-5">       1     3.231689e-09  1.308612e-08  0.000018  ...  1.510309    1   10
+</span><span id="__span-17-6">       2     3.273811e-09  1.318118e-08  0.000018  ...  1.430896    1   10
+</span><span id="__span-17-7">       3     3.354440e-09  1.308688e-08  0.000019  ...  0.341521    1   13
+</span><span id="__span-17-8">       4     3.359162e-09  1.311087e-08  0.000018  ...  1.404736    1   13
+</span><span id="__span-17-9">...                   ...           ...       ...  ...       ...  ...  ...
+</span><span id="__span-17-10">19     9995  2.361918e-09  9.750539e-09  0.000017  ...  1.156911    1   10
+</span><span id="__span-17-11">       9996  2.438863e-09  1.040450e-08  0.000017  ...  1.302271    1   10
+</span><span id="__span-17-12">       9997  2.346915e-09  9.731397e-09  0.000017  ...  1.673540    1   10
+</span><span id="__span-17-13">       9998  2.363496e-09  9.935886e-09  0.000017  ...  4.546476    1   10
+</span><span id="__span-17-14">       9999  2.382400e-09  1.001239e-08  0.000017  ...  2.805114    1   10
+</span><span id="__span-17-15">
+</span><span id="__span-17-16">[200000 rows x 13 columns]
+</span></code></pre></div></p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../Modelling/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Modelling">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Modelling
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../Structural%20MC/" class="md-footer__link md-footer__link--next" aria-label="Next: Structural MC">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Structural MC
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2024&mdash;2025 Stanley Scott and Chiara Hubner
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.tooltips", "content.code.annotate", "content.code.copy", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.path", "navigation.indexes", "navigation.footer", "toc.follow", "search.suggest", "search.share"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
