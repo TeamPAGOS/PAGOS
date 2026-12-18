@@ -8,7 +8,7 @@ authors:
   given-names: "Chiara-Marlen"
   orcid: "https://orcid.org/0009-0001-7346-8873"
 title: "PAGOS"
-version: 0.5.4
+version: 0.6.0
 doi: 10.5281/zenodo.15775382
 date-released: 2025-06-30
 url: "https://github.com/TeamPAGOS/PAGOS"

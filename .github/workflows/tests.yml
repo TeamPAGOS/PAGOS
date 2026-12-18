@@ -1,0 +1,52 @@
+name: tests
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.resolution }} versions
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # let the other jobs finish when one fails
+      fail-fast: false
+      matrix:
+        # every Python version on Linux, with the newest dependencies
+        os: [ubuntu-latest]
+        python: ["3.12", "3.13", "3.14", "3.15"]
+        resolution: [highest]
+        include:
+          # the oldest and newest Python on Windows and macOS
+          - { os: windows-latest, python: "3.12", resolution: highest }
+          - { os: windows-latest, python: "3.15", resolution: highest }
+          - { os: macos-latest, python: "3.12", resolution: highest }
+          - { os: macos-latest, python: "3.15", resolution: highest }
+          # the lowest versions pyproject.toml allows
+          - { os: ubuntu-latest, python: "3.12", resolution: lowest-direct }
+    env:
+      # matplotlib without a screen
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v6
+
+      # installs uv and the Python version, and creates and activates a venv
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python }}
+          activate-environment: true
+
+      # --only-binary: use ready-made packages, never compile these from source
+      - run: >
+          uv pip install --resolution ${{ matrix.resolution }}
+          --only-binary numpy --only-binary pandas --only-binary matplotlib
+          --only-binary contourpy --only-binary kiwisolver --only-binary pillow
+          --only-binary scipy
+          -e . "pytest>=8"
+
+      - run: python -c "import sys, numpy, pandas, pint, lmfit; print('Python', sys.version.split()[0], '| numpy', numpy.__version__, '| pandas', pandas.__version__, '| Pint', pint.__version__, '| lmfit', lmfit.__version__)"
+
+      - run: pytest -q tests

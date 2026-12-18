@@ -6,6 +6,7 @@
 *.pdf
 *.pag
 data/
+build/
 dist/
 local/
 projects/
