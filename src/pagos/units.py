@@ -1,150 +1,342 @@
 from __future__ import annotations
 
+import itertools
 import json
-from functools import reduce
-from operator import add
 from pathlib import Path
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import Decimal
+from math import isnan
+from typing import TypeAlias
 
-src_location = Path(__file__).absolute().parent
-gasesjson_location = src_location / "assets/gases.json"
+import pint
+from pint import UnitRegistry
+from pint._typing import Scalar
+from pint.facets.plain.definitions import ScaleConverter, UnitDefinition
+from pint.util import UnitsContainer, to_units_container
+from sympy import Expr, Symbol, sympify
+
+from pagos._constants import (
+    _MOLAR_MASSES_G_G_PER_MOL_G,
+    _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G,
+    m_mol,
+    v_mol,
+)
 
 # gases json file
-with open(gasesjson_location, "r") as gases_file:
+with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases_file:
     gases_info = json.load(gases_file)["gases"]
 
-# strings with unit definitions. Will be imported using ureg.define in pagos.core
 
-PAGOSUnits = {}
+# Converter
+@dataclass(frozen=True)
+class GenericPAGOSConverter(ScaleConverter):
+    scale: Symbol
 
-PAGOSDims = set()
 
-PAGOSDimPatterns = [
-    ["mass_", "gram", "g"],
-    ["amount_", "mole", "mol"],
-    ["STPvolume_", "cubic_centimeter_STP", "cm3STP", "ccSTP"],
-]
-
-# These are generic function definitions that will be generatively called later
-# For each transformation, there is a regular version with units and a "bare" version without them
-# The bare version is called when fast calculations should be done.
-GenericPAGOSTransformations = {
-    hash(("[amount_gas]", "[mass_gas]")): (
-        'def __amount_to_mass_[GAS](reg, x): return x * [MOLARMASS] * reg.Quantity(1, "gram_[GAS]/mole_[GAS]")',
-        "def __bare_amount_to_mass_[GAS](reg, x): return x * [MOLARMASS]",
-    ),
-    hash(("[amount_gas]", "[STPvolume_gas]")): (
-        'def __amount_to_STPvolume_[GAS](reg, x): return x * [MOLARVOLUME] * reg.Quantity(1, "cubic_centimeter_STP_[GAS]/mole_[GAS]")',
-        "def __bare_amount_to_STPvolume_[GAS](reg, x): return x * [MOLARVOLUME]",
-    ),
-    hash(("[mass_gas]", "[amount_gas]")): (
-        'def __mass_to_amount_[GAS](reg, x): return x / [MOLARMASS] * reg.Quantity(1, "mole_[GAS]/gram_[GAS]")',
-        "def __bare_mass_to_amount_[GAS](reg, x): return x / [MOLARMASS]",
-    ),
-    hash(("[mass_gas]", "[STPvolume_gas]")): (
-        'def __mass_to_STPvolume_[GAS](reg, x): return x / [MOLARMASS] * [MOLARVOLUME] * reg.Quantity(1, "cubic_centimeter_STP_[GAS]/gram_[GAS]")',
-        "def __bare_mass_to_STPvolume_[GAS](reg, x): return x / [MOLARMASS] * [MOLARVOLUME]",
-    ),
-    hash(("[STPvolume_gas]", "[amount_gas]")): (
-        'def __STPvolume_to_amount_[GAS](reg, x): return x / [MOLARVOLUME] * reg.Quantity(1, "mole_[GAS]/cubic_centimeter_STP_[GAS]")',
-        "def __bare_STPvolume_to_amount_[GAS](reg, x): return x / [MOLARVOLUME]",
-    ),
-    hash(("[STPvolume_gas]", "[mass_gas]")): (
-        'def __STPvolume_to_mass_[GAS](reg, x): return x / [MOLARVOLUME] * [MOLARMASS] * reg.Quantity(1, "gram_[GAS]/cubic_centimeter_STP_[GAS]")',
-        "def __bare_STPvolume_to_mass_[GAS](reg, x): return x / [MOLARVOLUME] * [MOLARMASS]",
-    ),
-}
-PAGOSTransformations = {}
-BarePAGOSTransformations = {}
-
-# generate Pint definitions of PAGOSUnits like mole_He, mole_Ne, ccSTP_He, gram_SF6, ...
-# for example, we take ["amount_", "mole", "mol"] from PAGOSDimPatterns and create
-# "mole_<GAS> = [amount_<GAS>] = mol_<GAS>" for <GAS> in the list of relevant gases
-for pattern in PAGOSDimPatterns:
-    for gas in gases_info:
-        gdict = gases_info[gas]
-        dimension = "[" + pattern[0] + gdict["name"] + "]"
-        baseunit = pattern[1] + "_" + gdict["name"]
-        aliases = [pattern[i] + "_" + gdict["name"] for i in range(2, len(pattern))]
-        # add units to PAGOSUnits
-        PAGOSUnits[baseunit] = reduce(
-            add, (" = " + a for a in aliases), f"{baseunit} = {dimension}"
+def initialise_PAGOS_units(ureg: UnitRegistry):
+    ureg.define("mole_gas = [amount_gas] = mol_gas = mol_g = mole_g")
+    ureg.define(
+        UnitDefinition(
+            "gram_gas",
+            "g_gas",
+            ("g_g", "gram_g"),
+            GenericPAGOSConverter(scale=1 / m_mol),
+            UnitsContainer({"mol_gas": 1}),
         )
-        # add dimensions to PAGOSDims
-        PAGOSDims.add(dimension)
-        # add transformations to PAGOSTransformations
-        generic_dimension = "[" + pattern[0] + "gas]"
-        for target_pattern in PAGOSDimPatterns:
-            if target_pattern != pattern:
-                generic_target_dimension = "[" + target_pattern[0] + "gas]"
-                # load string for definition of transform function from [dimension] -> [targetdimension]
-                # do this for both regular and bare function definitions
-                _id = hash((generic_dimension, generic_target_dimension))
-                transf_func_str = GenericPAGOSTransformations[_id][0]
-                bare_transf_func_str = GenericPAGOSTransformations[_id][1]
-                transf_func_name = (
-                    transf_func_str.split("[GAS]")[0].removeprefix("def ")
-                    + gdict["name"]
-                )
-                bare_transf_func_name = (
-                    bare_transf_func_str.split("[GAS]")[0].removeprefix("def ")
-                    + gdict["name"]
-                )
-                # rename the generic functions with the specific gas
-                transf_func_str = transf_func_str.replace("[GAS]", gdict["name"])
-                bare_transf_func_str = bare_transf_func_str.replace(
-                    "[GAS]", gdict["name"]
-                )
-                # replace instances of placeholder tags in string with actual representative numbers
-                # MOLAR MASSES
-                transf_func_str = transf_func_str.replace(
-                    "[MOLARMASS]", str(gdict["mmol [g_g/mol_g]"])
-                )
-                bare_transf_func_str = bare_transf_func_str.replace(
-                    "[MOLARMASS]", str(gdict["mmol [g_g/mol_g]"])
-                )
-                # MOLAR VOLUMES
-                transf_func_str = transf_func_str.replace(
-                    "[MOLARVOLUME]", str(gdict["vmol [ccSTP_g/mol_g]"])
-                )
-                bare_transf_func_str = bare_transf_func_str.replace(
-                    "[MOLARVOLUME]", str(gdict["vmol [ccSTP_g/mol_g]"])
-                )
-                # ABUDANCES
-                transf_func_str = transf_func_str.replace(
-                    "[ABUNDANCE]", str(gdict["abn [mol_g/mol]"])
-                )
-                bare_transf_func_str = bare_transf_func_str.replace(
-                    "[ABUNDANCE]", str(gdict["abn [mol_g/mol]"])
-                )
-                # create function objects
-                exec(transf_func_str, globals(), locals())
-                exec(bare_transf_func_str, globals(), locals())
-                # create association between functions and hash key in PAGOSTransformations
-                target_dimension = "[" + target_pattern[0] + gdict["name"] + "]"
-                id = hash((dimension, target_dimension))
-                exec(
-                    f"PAGOSTransformations[id] = ('{dimension}', '{target_dimension}', {transf_func_name}, {bare_transf_func_name})",
-                    globals(),
-                    locals(),
-                )
-
-    # generic gas pattern
-    dimension = "[" + pattern[0] + "gas]"
-    baseunit = pattern[1] + "_gas"
-    aliases = [pattern[i] + "_gas" for i in range(2, len(pattern))] + [
-        pattern[i] + "_g" for i in range(1, len(pattern))
-    ]
-    PAGOSUnits[baseunit] = reduce(
-        add, (" = " + a for a in aliases), f"{baseunit} = {dimension}"
     )
-    PAGOSDims.add(dimension)
+    ureg.define(
+        UnitDefinition(
+            "cubic_centimeter_STP_gas",
+            "ccSTP_gas",
+            (
+                "ccSTP_g",
+                "cubic_centimeter_STP_g",
+                "cc_STP_gas",
+                "cc_STP_g",
+                "cm3STP_gas",
+                "cm3STP_g",
+                "cm3_STP_gas",
+                "cm3_STP_g",
+            ),
+            GenericPAGOSConverter(scale=1 / v_mol),
+            UnitsContainer({"mol_gas": 1}),
+        )
+    )
 
-"""for p in PAGOSUnits:
-    print(PAGOSUnits[p])
+    # Specific gas units
+    for gas in gases_info:
+        gasname = gases_info[gas]["name"]
 
-for d in PAGOSDims:
-    print(d)
+        # Reference units of gas quantities are moles of the gas.
+        # These are defined as using the syntax UnitRegistry.define("mole_X = [amount_X] = mol_X"),
+        # where X stands for the gas species.
+        base_unit_definition = f"mole_{gasname} = [amount_{gasname}] = mol_{gasname}"
+        ureg.define(base_unit_definition)
 
-for k in PAGOSTransformations:
-    print(PAGOSTransformations[k])
-"""
+        # Definitions of units along with their converters
+        ureg.define(
+            UnitDefinition(
+                f"gram_{gasname}",  # name
+                f"g_{gasname}",  # symbol
+                (),  # aliases
+                GenericPAGOSConverter(
+                    scale=1 / _MOLAR_MASSES_G_G_PER_MOL_G[gasname]
+                ),  # converter
+                UnitsContainer(**{f"mol_{gasname}": 1}),  # reference unit
+            )
+        )
+
+        ureg.define(
+            UnitDefinition(
+                f"cubic_centimeter_STP_{gasname}",  # name
+                f"ccSTP_{gasname}",  # symbol
+                (
+                    f"cm3STP_{gasname}",
+                    f"cc_STP_{gasname}",
+                    f"cm3_STP_{gasname}",
+                ),  # aliases
+                GenericPAGOSConverter(
+                    scale=1 / _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[gasname]
+                ),  # converter
+                UnitsContainer(**{f"mol_{gasname}": 1}),  # reference unit
+            )
+        )
+
+
+class PAGOSQuantity(UnitRegistry.Quantity):
+    def __new__(cls, value, units=None, gas: str = None):
+        if isinstance(units, PAGOSUnit):
+            units = str(units)
+        inst = super().__new__(cls, value, units)
+        if cls.are_units_generic_gas_units(inst):
+            if gas:
+                units = cls.change_generic_units_to_specific(inst.units, gas)
+                expr = value
+            else:
+                expr = sympify(value)
+            inst = super().__new__(cls, expr, units)
+        return inst
+
+    @classmethod
+    def are_units_generic_gas_units(cls, inst: PAGOSQuantity):
+        unit_items = [u for u in inst.units._units.unit_items()]
+        for u in unit_items:
+            if u[0].endswith("_gas"):
+                return True
+        return False
+
+    @classmethod
+    def change_generic_units_to_specific(cls, units: pint.Unit, gas: str):
+        """Replaces all instances of generic gas suffixes with specific gas"""
+        unit_items = [u for u in units._units.unit_items()]
+        for i, u in enumerate(unit_items):
+            if u[0].endswith("_gas"):
+                unit_items[i] = (u[0].replace("_gas", f"_{gas}"), u[1])
+        changed_units = units._REGISTRY.Unit(UnitsContainer(unit_items))
+        return changed_units
+
+    def to(
+        self, other=None, *contexts, gas: str | None = None, block=False, **ctx_kwargs
+    ) -> PAGOSQuantity:
+        other = to_units_container(other, self._REGISTRY)
+        # block argument prevents infinite recursion
+        if not block and ((g := gas) or (g := self.units.gas)):
+            changed_units = self.change_generic_units_to_specific(self.units, g)
+            changed_other = self.change_generic_units_to_specific(
+                self._REGISTRY.Unit(other), g
+            )
+            quant_with_changed_units = self._REGISTRY.Quantity(
+                self.magnitude, changed_units
+            )
+            return quant_with_changed_units.to(
+                changed_other, *contexts, block=True, **ctx_kwargs
+            )
+
+        return super().to(other, *contexts, **ctx_kwargs)
+
+    def of(self, gas: str) -> PAGOSQuantity:
+        """Calculates a specific quantity of gas, given a generic form.
+        For example:
+        ```python
+        >>> x = pQ(4, "g_gas")
+        >>> x.of("He")
+        4 gram_He
+        >>> y = x.to("mol_gas")
+        >>> y
+        4/mₘ mole_gas
+        >>> y.of("He")
+        0.999349922875170 mole_He
+        ```
+
+        Args:
+            gas (str): Gas for which to evaluate the quantity.
+
+        Returns:
+            PAGOSQuantity: Result of substitution.
+        """
+        specific_mmol = _MOLAR_MASSES_G_G_PER_MOL_G[gas]
+        specific_vmol = _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[gas]
+
+        submag = self.magnitude.subs(((v_mol, specific_vmol), (m_mol, specific_mmol)))
+        specific_units = self.change_generic_units_to_specific(self.units, gas)
+        return self._REGISTRY.Quantity(submag, specific_units)
+
+
+gas_names = [gas_info["name"] for gas_info in gases_info.values()]
+gasregex = r"(?:" + "|".join(re.escape(name) for name in gas_names) + r")"
+
+
+class PAGOSUnit(pint.UnitRegistry.Unit):
+    """Same as regular Pint unit, but includes a gas property."""
+
+    def __init__(self, units):
+        super().__init__(units)
+        self.gas = None
+        # match any specific gases in the unit and set the corresponding attribute
+        for unit_name, _ in self._units.unit_items():
+            match = re.search(rf"_({gasregex})$", unit_name)
+            if match:
+                if self.gas:
+                    self.gas = "multiple"
+                    break
+                self.gas = match.group(1)
+
+    @property
+    def gas(self):
+        return self.__gas
+
+    @gas.setter
+    def gas(self, new_gas):
+        self.__gas = new_gas
+
+
+class PAGOSContextRegistry(pint.registry.GenericUnitRegistry[PAGOSQuantity, PAGOSUnit]):
+    """
+    Default `UnitRegistry` from which all quantities dealt with by PAGOS should be derived.
+    """
+
+    Quantity: TypeAlias = PAGOSQuantity
+    Unit: TypeAlias = PAGOSUnit
+
+    # This is a patch over the regular _get_root_units function provided by pint, to allow for symbolic magnitudes.
+    # Only one line is patched
+    def _get_root_units(
+        self, input_units: UnitsContainer, check_nonmult: bool = True
+    ) -> tuple[Scalar, UnitsContainer]:
+        """Convert unit or dict of units to the root units.
+
+        If any unit is non multiplicative and check_converter is True,
+        then None is returned as the multiplicative factor.
+
+        Parameters
+        ----------
+        input_units : UnitsContainer or dict
+            units
+        check_nonmult : bool
+            if True, None will be returned as the
+            multiplicative factor if a non-multiplicative
+            units is found in the final Units. (Default value = True)
+
+        Returns
+        -------
+        number, Unit
+            multiplicative factor, plain units
+
+        """
+        if not input_units:
+            return 1, self.UnitsContainer()
+
+        cache = self._cache.root_units
+        try:
+            return cache[input_units]
+        except KeyError:
+            pass
+
+        accumulators: dict[str | None, int] = defaultdict(int)
+        fraction: dict[str, dict[Decimal | float, Decimal | int]] = dict(
+            numerator=dict(), denominator=dict()
+        )
+        self._get_root_units_recurse(input_units, 1, accumulators, fraction)
+
+        ### PATCH OCCURS HERE: not isinstance(k, Expr) ADDED TO PREVENT ERROR THROWN ON isnan(k) CALL ###
+        if any(
+            (not isinstance(k, Expr) and isnan(k))
+            for k in itertools.chain(fraction["numerator"], fraction["denominator"])
+        ):
+            # If there is a nan factor, the result is nan
+            return float("nan"), self.UnitsContainer()
+
+        # Identify if terms appear in both numerator and denominator
+        def terms_are_unique(fraction):
+            for n_factor, n_exp in fraction["numerator"].items():
+                if n_factor in fraction["denominator"]:
+                    return False
+            return True
+
+        # Cancel out terms where factor matches
+        while not terms_are_unique(fraction):
+            for n_factor, n_exponent in fraction["numerator"].items():
+                if n_factor in fraction["denominator"]:
+                    if n_exponent >= fraction["denominator"][n_factor]:
+                        fraction["numerator"][n_factor] -= fraction["denominator"][
+                            n_factor
+                        ]
+                        del fraction["denominator"][n_factor]
+                        continue
+            for d_factor, d_exponent in fraction["denominator"].items():
+                if d_factor in fraction["numerator"]:
+                    if d_exponent >= fraction["numerator"][d_factor]:
+                        fraction["denominator"][d_factor] -= fraction["numerator"][
+                            d_factor
+                        ]
+                        del fraction["numerator"][d_factor]
+                        continue
+
+        factor = 1
+        for n_factor, n_exponent in fraction["numerator"].copy().items():
+            if n_exponent == 0:
+                del fraction["numerator"][n_factor]
+            else:
+                factor *= n_factor**n_exponent
+        for d_factor, d_exponent in fraction["denominator"].copy().items():
+            if d_exponent == 0:
+                del fraction["denominator"][d_factor]
+            else:
+                factor *= d_factor**-d_exponent
+
+        units = self.UnitsContainer(
+            {k: v for k, v in accumulators.items() if k is not None and v != 0}
+        )
+
+        # Check if any of the final units is non multiplicative and return None instead.
+        if check_nonmult:
+            if any(not self._units[unit].converter.is_multiplicative for unit in units):
+                factor = None
+
+        cache[input_units] = factor, units
+        return factor, units
+
+
+ureg = PAGOSContextRegistry(default_as_delta=False)
+initialise_PAGOS_units(ureg)
+
+
+def pQ(value, units, gas: str = None) -> PAGOSQuantity:
+    return ureg.Quantity(value, units, gas=gas)
+
+
+if __name__ == "__main__":
+    print(pQ(1, "mol_g").to("g_g"))
+    print(pQ(1, "mol_g").to("g_g").of("He"))
+    print(pQ(1, "mol_g").to("mg_g", gas="Ar"))
+    print(pQ(1, "mol_g").of("He").to("g_g"))
+
+    x = pQ(1, "mol_g/m")
+    print(x.to("g_g/cm").of("He"))
+    print(x.to("ccSTP_g/mm").of("He"))
+    print(x.to("g_g/m").to("ccSTP_g/m").of("Ar"))
+
+    print(x.to("g_g/m"))
+    print(pQ(4, "g_g").to("mol_g").of("He"))

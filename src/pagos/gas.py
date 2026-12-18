@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+
 import numpy as np
 
 from pagos.constants import (
@@ -7,6 +9,7 @@ from pagos.constants import (
     CFC_WARNERWEISS_85_COEFFS,
     EYRING_36_COEFFS,
     EYRING_36_HAMME_SALT_CORRECTION,
+    ICE_FRACTIONATION_COEFFS,
     K100,
     MGC,
     MOLAR_MASSES,
@@ -18,402 +21,399 @@ from pagos.constants import (
     WANNINKHOF_92_SALTFACTOR_COEFFS,
     ArNeN2_HAMMEEMERSON_04_COEFFS,
 )
-from pagos.core import PAGOSQuantity, mc_possible, pQ, unit_aware
-from pagos.water import calc_kinvisc, calc_vappres
-
-PREDEFINED_GASES = ["He", "Ne", "Ar", "Kr", "Xe", "N2", "CFC11", "CFC12", "SF6"]
-
-# Gases grouped according to properties
-STABLETRANSIENTGASES = ["CFC11", "CFC12", "SF6"]
-NOBLEGASES = ["He", "Ne", "Ar", "Kr", "Xe"]
-BIOLOGICALGASES = ["N2"]
+from pagos.core import unit_aware, unit_lookup
+from pagos.units import PAGOSQuantity, pQ
+from pagos.water import calc_kinvisc, calc_vappres, calc_vappres_Tderiv
 
 
-class Gas:
-    def __init__(self, name, *kwargs):
-        self.msg = ""
-        self._initialise_from_name(name)
-        print(self.msg, end="")
+@unit_lookup("mol_g/mol")
+def abn(gas: str):
+    return ABUNDANCES[gas]
 
-    def _initialise_from_name(self, name):
-        self.name = name
 
-        if self.name not in PREDEFINED_GASES:
-            self.msg += f"Tried to intialise {name} but the name of the gas is not implemented!\n"
+@unit_lookup("g_g/mol_g")
+def molmass(gas: str):
+    return MOLAR_MASSES[gas]
 
-        # ++++++ initialise gas properties ++++++
-        try:
-            self.abundance = ABUNDANCES[self.name]
-        except KeyError:
-            self.abundance = NotImplementedError(
-                f"{self.name} has no implemented atmospheric abundance."
-            )
 
-        try:
-            self.molar_volume = MOLAR_VOLUMES[self.name]
-        except KeyError:
-            self.molar_volume = NotImplementedError(
-                f"{self.name} has no implemented molar volume."
-            )
+@unit_lookup("ccSTP_g/mol_g")
+def molvol(gas: str):
+    return MOLAR_VOLUMES[gas]
 
-        try:
-            self.molar_mass = MOLAR_MASSES[self.name]
-        except KeyError:
-            self.molar_mass = NotImplementedError(
-                f"{self.name} has no implemented molar mass."
-            )
 
-        # ++++++ initialise methods ++++++
-        # initialise Schmidt number calculation
-        if self.name in STABLETRANSIENTGASES:
-            self.calc_Sc = lambda T, S: self.__calc_Sc_W92(T, S)
-            self.set_default_units(self.calc_Sc, self.__calc_Sc_W92)
-        elif self.name in NOBLEGASES + ["N2"]:
-            self.calc_Sc = lambda T, S: self.__calc_Sc_HE17(T, S)
-            self.set_default_units(self.calc_Sc, self.__calc_Sc_HE17)
-        else:
-            self.calc_Sc = NotImplementedError(
-                f"calc_Sc is not defined for {self.name}"
-            )
-        self.calc_Sc = mc_possible(0.0)(self.calc_Sc)
-        # initialise C* calculation
-        # NOTE some of the cases (e.g. noble gases) have an ab argument that does nothing!
-        if self.name in NOBLEGASES:
-            self.calc_Cstar = lambda T, S, ab="default": self.__calc_Cstar_J19(T, S)
-            self.set_default_units(self.calc_Cstar, self.__calc_Cstar_J19)
-        elif self.name in {"CFC11", "CFC12"}:
-            self.calc_Cstar = lambda T, S, ab="default": self.__calc_Cstar_WW85(
-                T, S, ab
-            )
-            self.set_default_units(self.calc_Cstar, self.__calc_Cstar_WW85)
-        elif self.name in {"SF6"}:
-            self.calc_Cstar = lambda T, S, ab="default": self.__calc_Cstar_B02(T, S, ab)
-            self.set_default_units(self.calc_Cstar, self.__calc_Cstar_B02)
-        elif self.name in {"N2"}:
-            self.calc_Cstar = lambda T, S, ab="default": self.__calc_Cstar_HE04(T, S)
-            self.set_default_units(self.calc_Cstar, self.__calc_Cstar_HE04)
-        else:
-            self.calc_Cstar = NotImplementedError(
-                f"calc_Cstar is not defined for {self.name}"
-            )
-        self.calc_Cstar = mc_possible(0.0)(self.calc_Cstar)
+# Accessors for the coefficient tables. The rewritten functions below must read
+# coefficients through these, not from the tables directly.
+@unit_lookup(
+    ["", "", "", "", "permille^-1", "permille^-1", "permille^-1", "permille^-2"],
+)
+def get_J19_coeffs(gas: str):
+    return [
+        NG_JENKINS_19_COEFFS[gas][c]
+        for c in ["A0", "AR", "AL", "A1", "B0", "B1", "B2", "C0"]
+    ]
 
-        # initialise Ceq calculation
-        if self.name in NOBLEGASES + STABLETRANSIENTGASES + ["N2"]:
-            self.calc_Ceq = lambda T, S, p, ab="default": self.__calc_Ceq(T, S, p, ab)
-            self.set_default_units(self.calc_Ceq, self.__calc_Ceq)
-        else:
-            self.calc_Ceq = NotImplementedError(
-                f"calc_Ceq is not defined for {self.name}"
-            )
 
-    @unit_aware({"self": None, "T": "degC", "S": "permille"}, "dimensionless")
-    def __calc_Sc_W92(
-        self,
-        T: float,
-        S: float,
-    ) -> float:
-        # Wanninkhof 1992 method
-        # salt factor for if the water is salty or not. Threshold is low, therefore this method is only recommended
-        # for waters with salinity approx. equal to 34 g/kg.
-        if S > 0.005:  # (> 5 permille)
-            f0, f1, f2, f3 = (
-                WANNINKHOF_92_SALTFACTOR_COEFFS[s] for s in ["f0", "f1", "f2", "f3"]
-            )
-            saltfactor = (f0 + f1 * T + f2 * T**2 + f3 * T**3) / 0.94
-        elif 0 <= S <= 0.005:
-            saltfactor = 1
-        else:
-            raise ValueError("S must be a number >= 0.")
-        A, B, C, D = (WANNINKHOF_92_COEFFS[self.name][s] for s in ["A", "B", "C", "D"])
-        Sc = saltfactor * (A - B * T + C * T**2 - D * T**3)
-        return Sc
+@unit_lookup(["", "K^-1", "K^-2", "K^-3"])
+def get_W92_coeffs(gas: str):
+    return [WANNINKHOF_92_COEFFS[gas][c] for c in ["A", "B", "C", "D"]]
 
-    @unit_aware({"self": None, "T": "degC", "S": "permille"}, "dimensionless")
-    def __calc_Sc_HE17(self, T: float, S: float) -> float:
-        # Hamme & Emerson 2017 method
-        # Eyring diffusivity calculation
-        # units (cm2/s, kJ/mol)
-        (A_coeff, activation_energy) = (
-            EYRING_36_COEFFS[self.name][s] for s in ["A", "Ea"]
+
+@unit_lookup(["", "K^-1", "K^-2", "K^-3"])
+def get_W92_saltfactor_coeffs():
+    return [WANNINKHOF_92_SALTFACTOR_COEFFS[c] for c in ["f0", "f1", "f2", "f3"]]
+
+
+@unit_lookup(["cm^2/s", "kJ/mol"])
+def get_E36_coeffs(gas: str):
+    return [EYRING_36_COEFFS[gas][c] for c in ["A", "Ea"]]
+
+
+@unit_lookup(
+    ["", "", "", "", "permille^-1", "permille^-1", "permille^-1"],
+)
+def get_WW85_coeffs(gas: str):
+    return list(CFC_WARNERWEISS_85_COEFFS[gas].values())
+
+
+@unit_lookup(
+    ["", "", "", "permille^-1", "permille^-1", "permille^-1"],
+)
+def get_B02_coeffs(gas: str):
+    return list(SF6_BULLISTER_02_COEFFS[gas].values())
+
+
+@unit_lookup(
+    ["", "", "", "", "permille^-1", "permille^-1", "permille^-1"],
+)
+def get_HE04_coeffs(gas: str):
+    return list(ArNeN2_HAMMEEMERSON_04_COEFFS[gas].values())
+
+
+@unit_lookup("dimensionless")
+def get_ice_frac_coeff(gas: str):
+    return ICE_FRACTIONATION_COEFFS[gas]
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
+def __calc_Sc_W92(
+    gas,
+    T: float,
+    S: float,
+) -> float:
+    # Wanninkhof 1992 method
+    T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
+    # salt factor for if the water is salty or not. Threshold is low, therefore this method is only recommended
+    # for waters with salinity approx. equal to 34 g/kg.
+    if S > 0.005:  # (> 5 permille)
+        f0, f1, f2, f3 = get_W92_saltfactor_coeffs()
+        saltfactor = (f0 + f1 * T + f2 * T**2 + f3 * T**3) / 0.94
+    elif 0 <= S <= 0.005:
+        saltfactor = 1
+    else:
+        raise ValueError("S must be a number >= 0.")
+    A, B, C, D = get_W92_coeffs(gas)
+    Sc = saltfactor * (A - B * T + C * T**2 - D * T**3)
+    return Sc
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
+def __calc_Sc_HE17(gas, T: float, S: float) -> float:
+    # Hamme & Emerson 2017 method
+    # Eyring diffusivity calculation
+    # units (cm2/s, kJ/mol)
+    (A_coeff, activation_energy) = get_E36_coeffs(gas)
+    D0 = A_coeff * np.exp(-activation_energy / (MGC * T.to("K")))  # -> cm2/s
+    # Saltwater correction used by R. Hamme in her Matlab script (https://oceangaseslab.uvic.ca/download.html)
+    D = D0 * (1 - 0.049 * S / EYRING_36_HAMME_SALT_CORRECTION)  # PSS78 as Salinity
+    # Kinematic viscosity calculation
+    nu_sw = calc_kinvisc(T, S)
+    Sc = nu_sw / D
+    return Sc
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
+def calc_Sc(gas: str, T: float, S: float) -> float:
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe" | "N2":
+            return __calc_Sc_HE17(gas, T, S)
+        case "CFC11" | "CFC12" | "SF6":
+            return __calc_Sc_W92(gas, T, S)
+    raise NotImplementedError(f"Sc calculation not implemented for {gas}")
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
+def __calc_Cstar_J19(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    A0, AR, AL, A1, B0, B1, B2, C0 = get_J19_coeffs(gas)
+    Cstar = np.exp(
+        A0
+        + AR / T_N
+        + AL * np.log(T_N)
+        + A1 * T_N
+        + S * (B0 + B1 * T_N + B2 * T_N**2)
+        + S**2 * C0
+    ) * pQ(1, f"mol_{gas}/kg")
+    return Cstar
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
+def __calc_dCstar_dT_J19(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_J19(gas, T, S)
+    A0, AR, AL, A1, B0, B1, B2, C0 = get_J19_coeffs(gas)
+    dexp_dTN = -AR / T_N**2 + AL / T_N + A1 + S * (B1 + 2 * B2 * T_N)
+    return 1 / K100 * Cstar * dexp_dTN
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
+def __calc_dCstar_dS_J19(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_J19(gas, T, S)
+    A0, AR, AL, A1, B0, B1, B2, C0 = get_J19_coeffs(gas)
+    dexp_dS = B0 + B1 * T_N + B2 * T_N**2 + 2 * S * C0
+    return Cstar * dexp_dS
+
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
+def __calc_Cstar_WW85(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    a1, a2, a3, a4, b1, b2, b3 = get_WW85_coeffs(gas)  # needs S in parts per thousand
+    # TODO adopt for absolute salinity??
+    # abundance
+    if ab == "default":
+        ab = ABUNDANCES[gas]
+    # C* = F * abundance, concentration calculated from Warner and Weiss 1985
+    # (F in mol/kg (per atm), abundance as mole fraction in mol_g/mol)
+    Cstar = (
+        np.exp(
+            a1
+            + a2 / T_N
+            + a3 * np.log(T_N)
+            + a4 * T_N**2
+            + S * (b1 + b2 * T_N + b3 * T_N**2)
         )
-        D0 = A_coeff * np.exp(-activation_energy / (MGC * T.to("K")))  # -> cm2/s
-        # Saltwater correction used by R. Hamme in her Matlab script (https://oceangaseslab.uvic.ca/download.html)
-        D = D0 * (1 - 0.049 * S / EYRING_36_HAMME_SALT_CORRECTION)  # PSS78 as Salinity
-        # Kinematic viscosity calculation
-        nu_sw = calc_kinvisc(T, S)
-        Sc = nu_sw / D
-        return Sc
-
-    @unit_aware({"self": None, "T": "degC", "S": "permille"}, "mol_g/kg")
-    def __calc_Cstar_J19(self, T: float, S: float) -> float:
-        T_K = T.to("K")
-        T_N = T_K / K100
-        A0, AR, AL, A1, B0, B1, B2, C0 = (
-            NG_JENKINS_19_COEFFS[self.name][c]
-            for c in ["A0", "AR", "AL", "A1", "B0", "B1", "B2", "C0"]
-        )
-        Cstar = np.exp(
-            A0
-            + AR / T_N
-            + AL * np.log(T_N)
-            + A1 * T_N
-            + S * (B0 + B1 * T_N + B2 * T_N**2)
-            + S**2 * C0
-        ) * pQ(1, "mol_g/kg", self.name)
-        return Cstar
-
-    @unit_aware({"self": None, "T": "degC", "S": "permille", "ab": None}, "mol_g/kg")
-    def __calc_Cstar_WW85(self, T: float, S: float, ab: str = "default") -> float:
-        T_K = T.to("K")
-        T_N = T_K / K100
-        a1, a2, a3, a4, b1, b2, b3 = CFC_WARNERWEISS_85_COEFFS[
-            self.name
-        ].values()  # needs S in parts per thousand
-        # TODO adopt for absolute salinity??
-        # abundance
-        if ab == "default":
-            ab = ABUNDANCES[self.name]
-        # C* = F * abundance, concentration calculated from Warner and Weiss 1985
-        Cstar = (
-            np.exp(
-                a1
-                + a2 / T_N
-                + a3 * np.log(T_N)
-                + a4 * T_N**2
-                + S * (b1 + b2 * T_N + b3 * T_N**2)
-            )
-            * ab
-        ) * pQ(1, "mol_g/kg", self.name)
-        return Cstar
-
-    @unit_aware({"self": None, "T": "degC", "S": "permille", "ab": None}, "mol_g/kg")
-    def __calc_Cstar_B02(self, T: float, S: float, ab: str = "default") -> float:
-        T_K = T.to("K")
-        T_N = T_K / K100
-        a1, a2, a3, b1, b2, b3 = SF6_BULLISTER_02_COEFFS[
-            self.name
-        ].values()  # don't know salinity unit
-        # abundance
-        if ab == "default":
-            ab = ABUNDANCES[self.name]
-        # C* = F*abundance, concentration calculated from Bullister et al. 2002
-        Cstar = (
-            np.exp(a1 + a2 / T_N + a3 * np.log(T_N) + S * (b1 + b2 * T_N + b3 * T_N**2))
-            * ab
-        ) * pQ(1, "mol_g/kg", self.name)
-        return Cstar
-
-    @unit_aware({"self": None, "T": "degC", "S": "permille"}, "mol_g/kg")
-    def __calc_Cstar_HE04(self, T: float, S: float) -> float:
-        T_K = T.to("K")
-        A0, A1, A2, A3, B0, B1, B2 = ArNeN2_HAMMEEMERSON_04_COEFFS[
-            self.name
-        ].values()  # PSS salinity
-        # T_s, temperature expression used in the calculation of C*
-        T_s = np.log((pQ(298.15, "degC") - T) / T_K)
-        # C*, concentration calculated from Hamme and Emerson 2004. Multiplication by 10^-6 to have units of mol/kg
-        Cstar = (
-            np.exp(
-                A0
-                + A1 * T_s
-                + A2 * T_s**2
-                + A3 * T_s**3
-                + S * (B0 + B1 * T_s + B2 * T_s**2)
-            )
-        ) * pQ(1e-6, "mol_g/kg", self.name)
-        return Cstar
-
-    @unit_aware(
-        {"self": None, "T": "degC", "S": "permille", "p": "atm", "ab": None}, "mol_g/kg"
+        * pQ(1, "mol/kg")
+        * ab
     )
-    def __calc_Ceq(
-        self,
-        T: float,
-        S: float,
-        p: float,
-        ab="default",
-    ) -> float:
-        # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
-        e_w = calc_vappres(T).to("atm")
-        # calculation of C*, the gas solubility/water-side concentration expressed in units of mol/kg
-        Cstar = self.calc_Cstar(T, S, ab)
-        # factor to account for pressure
-        pref = (p - e_w) / (PAT - e_w)
-
-        return pref * Cstar
-
-    def set_default_units(self, func, target_base):
-        func.default_units_in = target_base.default_units_in
-        func.units_out = target_base.units_out
+    return Cstar
 
 
-"""
-Creation of Gas objects
-"""
-He = Gas("He")
-Ne = Gas("Ne")
-Ar = Gas("Ar")
-Kr = Gas("Kr")
-Xe = Gas("Xe")
-N2 = Gas("N2")
-CFC11 = Gas("CFC11")
-CFC12 = Gas("CFC12")
-SF6 = Gas("SF6")
-
-gases_dict = {
-    "He": He,
-    "Ne": Ne,
-    "Ar": Ar,
-    "Kr": Kr,
-    "Xe": Xe,
-    "N2": N2,
-    "CFC12": CFC12,
-    "CFC11": CFC11,
-    "SF6": SF6,
-}
-
-"""
-Functional wrappers around Gas object methods
-"""
-
-# ++++++ Getters ++++++
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def __calc_dCstar_dT_WW85(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_WW85(gas, T, S, ab)
+    a1, a2, a3, a4, b1, b2, b3 = get_WW85_coeffs(gas)
+    dexp_dTN = -a2 / T_N**2 + a3 / T_N + 2 * a4 * T_N + S * (b2 + 2 * b3 * T_N)
+    return 1 / K100 * Cstar * dexp_dTN
 
 
-def abn(gas: Gas | str) -> PAGOSQuantity:
-    """Abundance of `gas`.
-
-    ## Units
-        **default units out** — mol_gas / mol
-
-    Args:
-        gas (Gas | str): Gas for which to get abundance
-
-    Returns:
-        PAGOSQuantity: Abundance of `gas`
-    """
-    try:
-        return gas.abundance
-    except AttributeError:
-        return gases_dict[gas].abundance
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"},
+    "mol_g/kg/permille",
+)
+def __calc_dCstar_dS_WW85(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_WW85(gas, T, S, ab)
+    a1, a2, a3, a4, b1, b2, b3 = get_WW85_coeffs(gas)
+    dexp_dS = b1 + b2 * T_N + b3 * T_N**2
+    return Cstar * dexp_dS
 
 
-def molvol(gas: Gas | str) -> PAGOSQuantity:
-    """Molar volume of `gas`.
-
-    ## Units
-        **default units out** — ccSTP_gas / mol_gas
-
-    Args:
-        gas (Gas | str): Gas for which to get molar volume
-
-    Returns:
-        PAGOSQuantity: Molar volume of `gas`
-    """
-    try:
-        return gas.molar_volume
-    except AttributeError:
-        return gases_dict[gas].molar_volume
-
-
-def molmass(gas: Gas | str) -> PAGOSQuantity:
-    """Molar mass of `gas`.\\
-
-    ## Units
-        **default units out** — g_gas / mol_gas
-
-    Args:
-        gas (Gas | str): Gas for which to get molar mass
-
-    Returns:
-        PAGOSQuantity: Molar mass of `gas`.
-    """
-    try:
-        return gas.molar_mass
-    except AttributeError:
-        return gases_dict[gas].molar_mass
+@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
+def __calc_Cstar_B02(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)  # don't know salinity unit
+    # abundance
+    if ab == "default":
+        ab = ABUNDANCES[gas]
+    # C* = F*abundance, concentration calculated from Bullister et al. 2002
+    # (F in mol/kg (per atm), abundance as mole fraction in mol_g/mol)
+    Cstar = (
+        np.exp(a1 + a2 / T_N + a3 * np.log(T_N) + S * (b1 + b2 * T_N + b3 * T_N**2))
+        * pQ(1, "mol/kg")
+        * ab
+    )
+    return Cstar
 
 
-# ++++++ Calculators ++++++
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def __calc_dCstar_dT_B02(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_B02(gas, T, S, ab)
+    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)
+    dexp_dTN = -a2 / T_N**2 + a3 / T_N + S * (b2 + 2 * b3 * T_N)
+    return 1 / K100 * Cstar * dexp_dTN
 
 
-def calc_Sc(
-    gas: Gas | str, T: float | PAGOSQuantity, S: float | PAGOSQuantity
-) -> PAGOSQuantity:
-    """Calculates the Schmidt number Sc of given gas in seawater.
-
-    ## Units
-        **default units in** — `T`: °C, `S`: ‰
-        **default units out** — dimensionless
-
-    Args:
-        gas (Gas | str): Gas for which Sc should be calculated
-        T (float | PAGOSQuantity): Temperature
-        S (float | PAGOSQuantity): Salinity
-
-    Returns:
-        PAGOSQuantity: Schmidt number of `gas` in seawater
-    """
-    try:
-        return gas.calc_Sc(T, S)
-    except AttributeError:
-        return gases_dict[gas].calc_Sc(T, S)
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"},
+    "mol_g/kg/permille",
+)
+def __calc_dCstar_dS_B02(gas, T: float, S: float, ab: str = "default") -> float:
+    T_K = T.to("K")
+    T_N = T_K / K100
+    Cstar = __calc_Cstar_B02(gas, T, S, ab)
+    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)
+    dexp_dS = b1 + b2 * T_N + b3 * T_N**2
+    return Cstar * dexp_dS
 
 
-def calc_Cstar(
-    gas: Gas | str,
-    T: float | PAGOSQuantity,
-    S: float | PAGOSQuantity,
-    ab: str = "default",
-) -> PAGOSQuantity:
-    """Calculate the waterside concentration C* of a given gas at water
-    temperature T, salinity S and 1 atm (moist) air pressure.
-
-    ## Units
-        **default units in** — `T`: °C, `S`: ‰
-        **default units out** — mol_gas/kg
-
-    Args:
-        gas (Gas | str): Gas for which C* should be calculated
-        T (float | PAGOSQuantity): Temperature
-        S (float | PAGOSQuantity): Salinity
-        ab (str): Abundance of gas in atmosphere, defaults to "default"
-
-    Returns:
-        PAGOSQuantity: C* (Waterside eqbm. concentration at 1 atm moist air pressure)
-    """
-
-    try:
-        return gas.calc_Cstar(T, S, ab)
-    except AttributeError:
-        return gases_dict[gas].calc_Cstar(T, S, ab)
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
+def __calc_Cstar_HE04(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    A0, A1, A2, A3, B0, B1, B2 = get_HE04_coeffs(gas)  # PSS salinity
+    # T_s, temperature expression used in the calculation of C*
+    T_s = np.log((pQ(298.15, "degC") - T) / T_K)
+    # C*, concentration calculated from Hamme and Emerson 2004. Multiplication by 10^-6 to have units of mol/kg
+    Cstar = (
+        np.exp(
+            A0
+            + A1 * T_s
+            + A2 * T_s**2
+            + A3 * T_s**3
+            + S * (B0 + B1 * T_s + B2 * T_s**2)
+        )
+    ) * pQ(1e-6, f"mol_{gas}/kg")
+    return Cstar
 
 
-def calc_Ceq(
-    gas: Gas | str,
-    T: float | PAGOSQuantity,
-    S: float | PAGOSQuantity,
-    p: float | PAGOSQuantity,
-    ab: str = "default",
-) -> PAGOSQuantity:
-    """Calculate the waterside equilibrium concentration Ceq of a given gas at water
-    temperature T, salinity S and airside pressure p.
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
+def __calc_dCstar_dT_HE04(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_s = np.log((pQ(298.15, "degC") - T) / T_K)
+    Cstar = __calc_Cstar_HE04(gas, T, S)
+    A0, A1, A2, A3, B0, B1, B2 = get_HE04_coeffs(gas)
+    # T_s = ln(298.15 - t) - ln(273.15 + t), with t in °C
+    dTs_dT = -1 / (pQ(298.15, "degC") - T) - 1 / T_K
+    dexp_dTs = A1 + 2 * A2 * T_s + 3 * A3 * T_s**2 + S * (B1 + 2 * B2 * T_s)
+    return Cstar * dexp_dTs * dTs_dT
 
-    ## Units
-        **default units in** — `T`: °C, `S`: ‰, `p`: atm
-        **default units out** — mol_gas/kg
 
-    Args:
-        gas (Gas | str): Gas for which Ceq should be calculated
-        T (float | PAGOSQuantity): Temperature
-        S (float | PAGOSQuantity): Salinity
-        p (float | PAGOSQuantity): Pressure
-        ab (str): Abundance of gas in atmosphere, defaults to "default"
+@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
+def __calc_dCstar_dS_HE04(gas, T: float, S: float) -> float:
+    T_K = T.to("K")
+    T_s = np.log((pQ(298.15, "degC") - T) / T_K)
+    Cstar = __calc_Cstar_HE04(gas, T, S)
+    A0, A1, A2, A3, B0, B1, B2 = get_HE04_coeffs(gas)
+    dexp_dS = B0 + B1 * T_s + B2 * T_s**2
+    return Cstar * dexp_dS
 
-    Returns:
-        PAGOSQuantity: Waterside eqbm. concentration
-    """
-    try:
-        return gas.calc_Ceq(T, S, p, ab)
-    except AttributeError:
-        return gases_dict[gas].calc_Ceq(T, S, p, ab)
+
+@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
+def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
+            return __calc_Cstar_J19(gas, T, S)
+        case "CFC11" | "CFC12":
+            return __calc_Cstar_WW85(gas, T, S, ab)
+        case "SF6":
+            return __calc_Cstar_B02(gas, T, S, ab)
+        case "N2":
+            return __calc_Cstar_HE04(gas, T, S)
+    raise NotImplementedError(f"C* calculation not implemented for {gas}")
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def calc_dCstar_dT(gas: str, T: float, S: float, ab: float | str = "default"):
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
+            return __calc_dCstar_dT_J19(gas, T, S)
+        case "CFC11" | "CFC12":
+            return __calc_dCstar_dT_WW85(gas, T, S, ab)
+        case "SF6":
+            return __calc_dCstar_dT_B02(gas, T, S, ab)
+        case "N2":
+            return __calc_dCstar_dT_HE04(gas, T, S)
+    raise NotImplementedError(f"dC*/dT calculation not implemented for {gas}")
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/permille"
+)
+def calc_dCstar_dS(gas: str, T: float, S: float, ab: float | str = "default"):
+    match gas:
+        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
+            return __calc_dCstar_dS_J19(gas, T, S)
+        case "CFC11" | "CFC12":
+            return __calc_dCstar_dS_WW85(gas, T, S, ab)
+        case "SF6":
+            return __calc_dCstar_dS_B02(gas, T, S, ab)
+        case "N2":
+            return __calc_dCstar_dS_HE04(gas, T, S)
+    raise NotImplementedError(f"dC*/dS calculation not implemented for {gas}")
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg",
+)
+def calc_Ceq(gas, T: float, S: float, p: float, ab: float | str = "default") -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
+    pref = (p - e_w) / (PAT - e_w)
+
+    return pref * Cstar
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg/K",
+)
+def calc_dCeq_dT(
+    gas, T: float, S: float, p: float, ab: float | str = "default"
+) -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    de_w_dT = calc_vappres_Tderiv(T).to("atm/K")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
+    dCstar_dT = calc_dCstar_dT(gas, T, S, ab)
+    pref = (p - e_w) / (PAT - e_w)
+
+    return pref * (dCstar_dT - Cstar * de_w_dT * (1 / (p - e_w) - 1 / (PAT - e_w)))
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg/permille",
+)
+def calc_dCeq_dS(
+    gas, T: float, S: float, p: float, ab: float | str = "default"
+) -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    dCstar_dS = calc_dCstar_dS(gas, T, S, ab)
+    pref = (p - e_w) / (PAT - e_w)
+
+    return pref * dCstar_dS
+
+
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "p": "atm", "ab": "mol_g/mol"},
+    "mol_g/kg/atm",
+)
+def calc_dCeq_dp(
+    gas, T: float, S: float, p: float, ab: float | str = "default"
+) -> float:
+    # vapour pressure over the water, calculated according to Dyck and Peschke 1995 (atm)
+    e_w = calc_vappres(T).to("atm")
+    # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
+    Cstar = calc_Cstar(gas, T, S, ab)
+    return Cstar / (PAT - e_w)

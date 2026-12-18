@@ -8,12 +8,12 @@ mySpeed = pQ(11.2, 'm/s')
 print(mySpeed)
 # -> 11.2 meter / second
 ```
-PAGOS quantities have a `value` and `units` property, which extract the value and units respectively:
+As in Pint, PAGOS quantities have a `magnitude` and `units` property, which extract the value and units respectively:
 ```py
 volume = pQ(1e-4, 'm^3')
 print(volume)
 # -> 0.0001 meter ** 3
-print(volume.value)
+print(volume.magnitude)
 # -> 0.0001
 print(volume.units)
 # -> meter ** 3
@@ -26,7 +26,7 @@ density = pQ(1e-4, 'g/cm^3')
 print(density)
 # -> 0.0001 gram / centimeter ** 3
 print(density.to('ug/m^3'))
-# -> 1e+08 microgram / meter ** 3
+# -> 100000000.0 microgram / meter ** 3
 ```
 
 ## Gas-specific quantities
@@ -61,16 +61,24 @@ The neat thing about these units is that they can be converted between each othe
 ```py
 amountHe = pQ(3, 'mol_He')
 print(amountHe.to('ccSTP_He'))
-# -> 67277.611 cubic_centimeter_STP_He
+# -> 67277.6109548484 cubic_centimeter_STP_He
 
 # Generic gas suffix means PAGOS should infer the required gas from the PAGOSQuantity's units
 print(amountHe.to('g_g'))
 # -> 12.007806 gram_He
 ```
-An exception is raised when trying to convert two generic quantities, because there is no specification for the gas type (program thinks: "which gas?!").
+When converting from a generic quantity to a generic quantity, the actual calculation is deferred until we provide an actual gas. See the example below:
 ```py
-pQ(10, 'mol_g').to('ccSTP_g')
-# -> ValueError: Attempted a conversion between two generically-suffixed units (with '_gas', '_g').
+x = pQ(10, 'mol_g').to('ccSTP_g')
+print(x)
+# -> 10*vₘ cubic_centimeter_STP_gas
+```
+Here, the [SymPy](https://www.sympy.org/en/index.html) library is used to symbolically calculate the conversion. In the above case, moles of gas -> ccSTP of gas requires multiplication by the molar volume, which is the vₘ factor.
+
+Generic quantities can be made specific by use of the `of` method:
+```py
+print(x.of("Ar"))
+# -> 223925.703182828 cubic_centimeter_STP_Ar
 ```
 
 ## Arithmetic
@@ -98,7 +106,7 @@ bad_quantity = concentration + velocity
 # -> pint.errors.DimensionalityError: Cannot convert from 'meter / second' ([length] / [time]) to 'mole_Ar / kilogram' ([amount_Ar] / [mass])
 ```
 
-## The `UnitRegistry` [:material-flash-alert:](./#the-unitregistry "Advanced")
+## The `UnitRegistry` [:material-flash-alert:](#the-unitregistry "Advanced")
 It is worth noting that Pint handles units by comparing them to other units inside a `UnitRegistry` object - 
 all `PAGOSQuantity` objects are constructed from the `UnitRegistry`, and it contains all the units that Pint is
 aware of in a given program. One problem that can arise is that Pint units only "know" about each other if

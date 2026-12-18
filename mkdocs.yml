@@ -76,6 +76,9 @@ extra:
   version:
     provider: mike
 
+extra_css:
+  - stylesheets/extra.css
+
 extra_javascript:
   - javascripts/mathjax.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
@@ -88,8 +91,11 @@ nav:
     - User Guide/Quantities and Magnitudes.md
     - User Guide/Non-Multiplicative Quantities.md
     - User Guide/Functions.md
+    - User Guide/Fast Calculations.md
     - User Guide/Modelling.md
     - User Guide/Monte Carlo Fitting.md
+    - User Guide/Structural MC.md
+    - User Guide/Built-in Models.md
   - Development:
     - Development/Contributing.md
 

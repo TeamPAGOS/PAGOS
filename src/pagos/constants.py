@@ -1,21 +1,17 @@
-from __future__ import annotations
-
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
-from pagos.core import pQ
-
-src_location = Path(__file__).absolute().parent
-gasesjson_location = src_location / "assets/gases.json"
+from pagos.units import pQ
 
 # gases json file
-with open(gasesjson_location, "r") as gases_file:
+with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases_file:
     gases_info = json.load(gases_file)["gases"]
 # Atmospheric pressure
 PAT = pQ(101325, "Pa")
 # Molar gas constant
 MGC = pQ(8.31446, "J/mol/K")
-# Specific heat of water at 0°C
+# Specific heat of water at 0 °C
 # https://www.engineeringtoolbox.com/specific-heat-capacity-water-d_660.html
 CPW = pQ(4219.9, "J/kg/K")
 # Latent heat of fusion of water (J/kg)
@@ -59,7 +55,7 @@ SHARQAWY_10_COEFFS = {
 # constants for gas.py calculations
 ABUNDANCES = {
     gases_info[k]["name"]: pQ(
-        gases_info[k]["abn [mol_g/mol]"], "mol_g/mol", gas=gases_info[k]["name"]
+        gases_info[k]["abn [mol_g/mol]"], f"mol_{gases_info[k]['name']}/mol"
     )
     for k in gases_info
 }
@@ -72,8 +68,7 @@ ABUNDANCES = {
 MOLAR_VOLUMES = {
     gases_info[k]["name"]: pQ(
         gases_info[k]["vmol [ccSTP_g/mol_g]"],
-        "ccSTP_g/mol_g",
-        gas=gases_info[k]["name"],
+        f"ccSTP_{gases_info[k]['name']}/mol_{gases_info[k]['name']}",
     )
     for k in gases_info
 }
@@ -81,7 +76,8 @@ MOLAR_VOLUMES = {
 # molar masses of the gases (g/mol)
 MOLAR_MASSES = {
     gases_info[k]["name"]: pQ(
-        gases_info[k]["mmol [g_g/mol_g]"], "g_g/mol_g", gas=gases_info[k]["name"]
+        gases_info[k]["mmol [g_g/mol_g]"],
+        f"g_{gases_info[k]['name']}/mol_{gases_info[k]['name']}",
     )
     for k in gases_info
 }
@@ -92,10 +88,10 @@ K100 = pQ(100, "K")
 # coefficients from Jenkins et al. 2019 solubility formula for noble gases
 NG_JENKINS_19_COEFFS = {
     "He": {
-        "A0": -178.1424,
-        "AR": 217.5991,
-        "AL": 140.7506,
-        "A1": -23.01954,
+        "A0": pQ(-178.1424, "dimensionless"),
+        "AR": pQ(217.5991, "dimensionless"),
+        "AL": pQ(140.7506, "dimensionless"),
+        "A1": pQ(-23.01954, "dimensionless"),
         "B0": pQ(-0.038129, "permille^-1"),
         "B1": pQ(0.01919, "permille^-1"),
         "B2": pQ(-0.0026898, "permille^-1"),
@@ -268,6 +264,8 @@ SF6_BULLISTER_02_COEFFS = {
 }
 
 # coefficients from Hamme and Emerson 2004 solubility formula for Ar, Ne and N2
+# NOTE: ln(1000) was subtracted from A0, as the original H&E 2004 paper reports Ne in
+# nmol/kg, and the other two gases in µmol/kg.
 ArNeN2_HAMMEEMERSON_04_COEFFS = {
     "N2": {
         "A0": 6.42931,
@@ -280,7 +278,7 @@ ArNeN2_HAMMEEMERSON_04_COEFFS = {
     },
     # these next two are not used, Jenkins 2019 is more up-to-date
     "Ne": {
-        "A0": 2.18156,
+        "A0": 2.18156 - 6.90775527898,
         "A1": 1.29108,
         "A2": 2.12504,
         "A3": 0,
