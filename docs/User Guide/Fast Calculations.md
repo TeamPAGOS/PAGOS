@@ -3,9 +3,11 @@
 As PAGOS has Monte Carlo modelling capabilities, it is likely that you will need to run the model functions that you write many thousands of times. This means slow Python code is **bad**! This is a particularly serious problem when it comes to our unit conversions: every time a unit conversion takes place in Pint, new quantites are created and old ones are destroyed, managing a lot of memory and wasting a lot of time.
 
 As an example, let's take this extremely simple equation:
+
 $$
 c = a + b
 $$
+
 We could write this in Python as:
 ```py
 def myfunc(a, b):
@@ -13,9 +15,11 @@ def myfunc(a, b):
     return c
 ```
 Let us imagine we are given $a$ in cm, $b$ in m and we want $c$ in mm. The obvious solution is:
+
 $$
 c \text{ [mm]} = 10a \text{ [cm]} + 1000b \text{ [m]}
 $$
+
 which we would have to re-write as:
 ```py
 def myfunc(a, b):

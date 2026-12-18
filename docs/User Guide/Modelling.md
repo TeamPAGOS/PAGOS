@@ -171,6 +171,7 @@ S &= 23.4\, \mathrm{g/kg}\\
 p &= 1.00\, \mathrm{atm}
 \end{aligned}
 $$
+
 We can use the `fit` method of `TracerModel` to find the set of remaining model parameters (in this case `A` and `T`) which best reproduce our measurements:
 ```py
 import numpy as np

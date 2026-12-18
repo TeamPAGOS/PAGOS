@@ -47,12 +47,13 @@ amountGeneric2 = pQ(10, 'ccSTP_g')
 # -> 12 gram_gas
 # -> 10 cubic_centimeter_STP_gas
 ```
-The currently implemented gas-specific unis are given in the table below
+The currently implemented gas-specific units are given in the table below
+
 | Dimension  | Unit                           | String                   | Shorthand aliases |
 |------------|--------------------------------|--------------------------|-------------------|
-| Amount     | $$\mathrm{mol}$$               | `mole_gas`                 | `mol_g`             |
-| Mass       | $$\mathrm{g}$$                 | `gram_gas`                 | `g_g`               |
-| STP volume | $$\mathrm{cm}^3_\mathrm{STP}$$ | `cubic_centimeter_STP_gas` | `ccSTP_g`, `cm3STP_g` |
+| Amount     | $\mathrm{mol}$               | `mole_gas`                 | `mol_g`             |
+| Mass       | $\mathrm{g}$                 | `gram_gas`                 | `g_g`               |
+| STP volume | $\mathrm{cm}^3_\mathrm{STP}$ | `cubic_centimeter_STP_gas` | `ccSTP_g`, `cm3STP_g` |
 
 !!!Note
     Future versions of PAGOS should include more units for gas amounts/concentrations (e.g. mmHg, bar).

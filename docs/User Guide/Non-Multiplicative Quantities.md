@@ -38,7 +38,9 @@ def calc_vappres(T: float) -> float:
     return pv
 ```
 The Dycke and Peschke 1995 formula:
+
 $$
 p = p_0\cdot10^{\frac{7.567\cdot T}{T+c}}
 $$
-assumes that $T$ is the value of temperature in °C, but really the forumula's units don't make sense: $7.567\cdot T$ is ambiguous, as is its quotient with $T+c$. So either we can interpret $T$ as the dimensionless magnitude of the real temperature in celsius, or as Δ°C (difference in temperature from 283.15 K). We happen to have opted for the latter in the above example.
+
+assumes that $T$ is the value of temperature in °C, but really the formula's units don't make sense: $7.567\cdot T$ is ambiguous, as is its quotient with $T+c$. So either we can interpret $T$ as the dimensionless magnitude of the real temperature in celsius, or as Δ°C (difference in temperature from 283.15 K). We happen to have opted for the latter in the above example.

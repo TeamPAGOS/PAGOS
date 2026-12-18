@@ -69,6 +69,7 @@ The current available gases in PAGOS are:
 
 ## Unit-aware functions
 All the calculation functions listed above are examples of `unit_aware` functions. The base calculations are written using regular Python syntax and then decorated using the `@unit_aware` decorator. For example, see `calc_dens`'s source code. The actual equation from the literature (Gill 1982) that this function emulates is
+
 $$
 \begin{aligned}
 \rho_0 &= a_0 + a_1T + a_2T^2 + a_3T^3 + a_4T^4 + a_5T^5,\\
@@ -77,6 +78,7 @@ $$
      &+ S^2d_0,
 \end{aligned}
 $$
+
 where temperatures are in °C and salinity is in permille. There is already a units problem intrinsic to the equation itself: °C has ambiguous arithmetic in these polynomials, e.g. if $T$ is 10 °C, is $T^2$ 100 "°C²" or (283.15 K)² =  80173.9225 K = 79900.7725? Of course the unit of °C² makes no sense and actually the units of the $T$-terms in this equation are Δ°C = "difference in K from 273.15 K". This problem is dealt with in the first line of the Python function:
 
 ```py

@@ -15,6 +15,7 @@ print(ce_model.run("Ne", 10, 30, 1, 1e-4, 0.2, units_out="ccSTP_g/g"))
 2.010734482857843e-07 cubic_centimeter_STP_Ne / gram
 ```
 Here is a summary table:
+
 | model | `TracerModel` | function | parameters (after `gas`) | reference |
 |---|---|---|---|---|
 | Unfractionated excess air (UA) | `ua_model` | `ua` | `T`, `S`, `p`, `A` | [Jung and Aeschbach 2018](https://doi.org/10.1016/j.envsoft.2018.02.004) |
