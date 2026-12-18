@@ -6,11 +6,11 @@ build-backend = "setuptools.build_meta"
 name = "pagos"
 version = "1.0.0"
 dependencies = [
-  "lmfit>=1.2.2",
+  "lmfit>=1.3.0",
   "matplotlib>=3.8.2",
   "numpy>=1.26.2",
   "pandas>=2.2.0",
-  "Pint>=0.24.4",
+  "Pint>=0.25",
   "sympy>=1.13",
   "tqdm>=4.66.2",
 ]
