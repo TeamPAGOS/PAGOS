@@ -66,3 +66,10 @@ class TestConversions(unittest.TestCase):
 
 if __name__ == "__main__":
     pass
+
+
+def test_generic_to_generic_conversion_is_symbolic_until_the_gas_is_known():
+    # mol_g -> ccSTP_g multiplies by the molar volume vₘ, unknown until the gas is given
+    x = pQ(10, "mol_g").to("ccSTP_g")
+    assert str(x.magnitude) == "10*vₘ"
+    assert_allclose(x.of("Ar"), pQ(10, "mol_Ar").to("ccSTP_Ar"))

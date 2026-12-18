@@ -1,18 +1,15 @@
 from __future__ import annotations
 
-import itertools
 import json
 from pathlib import Path
 import re
-from collections import defaultdict
 from dataclasses import dataclass
-from decimal import Decimal
 from math import isnan
 from typing import TypeAlias
 
 import pint
+import pint.facets.plain.registry as _pint_registry
 from pint import UnitRegistry
-from pint._typing import Scalar
 from pint.facets.plain.definitions import ScaleConverter, UnitDefinition
 from pint.util import UnitsContainer, to_units_container
 from sympy import Expr, Symbol, sympify
@@ -212,6 +209,15 @@ class PAGOSUnit(pint.UnitRegistry.Unit):
         self.__gas = new_gas
 
 
+# Pint checks unit scales with math.isnan, which fails on the SymPy symbols of generic
+# gas units (vₘ, mₘ): a symbol is never NaN.
+def _isnan_or_symbolic(x):
+    return not isinstance(x, Expr) and isnan(x)
+
+
+_pint_registry.isnan = _isnan_or_symbolic
+
+
 class PAGOSContextRegistry(pint.registry.GenericUnitRegistry[PAGOSQuantity, PAGOSUnit]):
     """
     Default `UnitRegistry` from which all quantities dealt with by PAGOS should be derived.
@@ -220,103 +226,6 @@ class PAGOSContextRegistry(pint.registry.GenericUnitRegistry[PAGOSQuantity, PAGO
     Quantity: TypeAlias = PAGOSQuantity
     Unit: TypeAlias = PAGOSUnit
 
-    # This is a patch over the regular _get_root_units function provided by pint, to allow for symbolic magnitudes.
-    # Only one line is patched
-    def _get_root_units(
-        self, input_units: UnitsContainer, check_nonmult: bool = True
-    ) -> tuple[Scalar, UnitsContainer]:
-        """Convert unit or dict of units to the root units.
-
-        If any unit is non multiplicative and check_converter is True,
-        then None is returned as the multiplicative factor.
-
-        Parameters
-        ----------
-        input_units : UnitsContainer or dict
-            units
-        check_nonmult : bool
-            if True, None will be returned as the
-            multiplicative factor if a non-multiplicative
-            units is found in the final Units. (Default value = True)
-
-        Returns
-        -------
-        number, Unit
-            multiplicative factor, plain units
-
-        """
-        if not input_units:
-            return 1, self.UnitsContainer()
-
-        cache = self._cache.root_units
-        try:
-            return cache[input_units]
-        except KeyError:
-            pass
-
-        accumulators: dict[str | None, int] = defaultdict(int)
-        fraction: dict[str, dict[Decimal | float, Decimal | int]] = dict(
-            numerator=dict(), denominator=dict()
-        )
-        self._get_root_units_recurse(input_units, 1, accumulators, fraction)
-
-        ### PATCH OCCURS HERE: not isinstance(k, Expr) ADDED TO PREVENT ERROR THROWN ON isnan(k) CALL ###
-        if any(
-            (not isinstance(k, Expr) and isnan(k))
-            for k in itertools.chain(fraction["numerator"], fraction["denominator"])
-        ):
-            # If there is a nan factor, the result is nan
-            return float("nan"), self.UnitsContainer()
-
-        # Identify if terms appear in both numerator and denominator
-        def terms_are_unique(fraction):
-            for n_factor, n_exp in fraction["numerator"].items():
-                if n_factor in fraction["denominator"]:
-                    return False
-            return True
-
-        # Cancel out terms where factor matches
-        while not terms_are_unique(fraction):
-            for n_factor, n_exponent in fraction["numerator"].items():
-                if n_factor in fraction["denominator"]:
-                    if n_exponent >= fraction["denominator"][n_factor]:
-                        fraction["numerator"][n_factor] -= fraction["denominator"][
-                            n_factor
-                        ]
-                        del fraction["denominator"][n_factor]
-                        continue
-            for d_factor, d_exponent in fraction["denominator"].items():
-                if d_factor in fraction["numerator"]:
-                    if d_exponent >= fraction["numerator"][d_factor]:
-                        fraction["denominator"][d_factor] -= fraction["numerator"][
-                            d_factor
-                        ]
-                        del fraction["numerator"][d_factor]
-                        continue
-
-        factor = 1
-        for n_factor, n_exponent in fraction["numerator"].copy().items():
-            if n_exponent == 0:
-                del fraction["numerator"][n_factor]
-            else:
-                factor *= n_factor**n_exponent
-        for d_factor, d_exponent in fraction["denominator"].copy().items():
-            if d_exponent == 0:
-                del fraction["denominator"][d_factor]
-            else:
-                factor *= d_factor**-d_exponent
-
-        units = self.UnitsContainer(
-            {k: v for k, v in accumulators.items() if k is not None and v != 0}
-        )
-
-        # Check if any of the final units is non multiplicative and return None instead.
-        if check_nonmult:
-            if any(not self._units[unit].converter.is_multiplicative for unit in units):
-                factor = None
-
-        cache[input_units] = factor, units
-        return factor, units
 
 
 ureg = PAGOSContextRegistry(default_as_delta=False)

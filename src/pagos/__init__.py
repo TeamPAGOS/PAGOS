@@ -11,7 +11,7 @@ Provides
     3. `TracerModel` object, for fitting the parameters of pre-defined or user-defined tracer models to data.
 """
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 __author__ = "Stanley Scott and Chiara-Marlen Hubner"
 
 from .core import pQ
