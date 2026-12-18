@@ -680,7 +680,6 @@ class TracerModel:
             tracers: list,
             obs_tr: np.ndarray,
             obs_tr_errs: np.ndarray,
-            mc_factors: dict | None = None,
         ):
             """This is the objective function that will be minimised by
             lmfit.minimize. It is the residual of observed and modelled data.
@@ -690,8 +689,6 @@ class TracerModel:
                 tracers (list): the tracers that will be used (e.g. `['He', 'Ne', 'Ar']`)
                 obs_tr (np.ndarray): observed tracer values, in the order of the `tracers` list, stripped of units
                 obs_tr_errs (np.ndarray): observed tracer errors, in the order of the `tracers` list, stripped of units
-                mc_factors (dict | None): factors for the model's mc() calls, e.g.
-                    {"_mc_0": 1.03}, the same for every tracer. None: no MC.
             """
 
             # unpack parameters
@@ -699,10 +696,7 @@ class TracerModel:
 
             # the fast version takes and returns bare magnitudes, in the default units
             mod_tr = np.array(
-                [
-                    self.model_function.fast(tr, **regr_dict, **(mc_factors or {}))
-                    for tr in tracers
-                ]
+                [self.model_function.fast(tr, **regr_dict) for tr in tracers]
             )
             if obs_tr_errs is not None:
                 norm_resid = (mod_tr - obs_tr) / obs_tr_errs
@@ -777,67 +771,16 @@ class TracerModel:
 
     def _fit(
         self,
-        regr_params_object: Parameters,
-        tracers: list,
-        obs_tr: np.ndarray,
-        obs_tr_errs: np.ndarray | None,
-        mc_factors: dict | None = None,
-    ):
-        # fit objective function to provided data
-        fit_result = minimize(
-            self.objfunc,
-            regr_params_object,
-            args=(tracers, obs_tr, obs_tr_errs, mc_factors),
-            # With measurement errors, the standard errors of the fitted parameters
-            # follow from them alone, and chi2 tests the model. lmfit's default
-            # scales them by sqrt(reduced chi2), which is only meaningful when the
-            # errors are unknown (and must be estimated from the residuals).
-            scale_covar=obs_tr_errs is None,
-        )
-        return fit_result
-
-    def fit(
-        self,
         fixed_regressors: dict,
         regressors_to_fit: dict,
         tracers: list,
         obs_tr: np.ndarray,
         obs_tr_errs: np.ndarray | None,
         regr_to_fit_bounds: dict | None = None,
-        comes_from_fit_df: bool = False,
-        mc_factors: dict | None = None,
-        print_summary: bool = True,
     ):
-        # mc_factors: factors for the model's mc() calls (see objfunc), fixed for the
-        # whole fit so that the optimizer always sees the same function. None: no MC.
-        # print_summary: print the fit summary (kept as .summary on the result either
-        # way; not made for fits from fit_dataframe, which makes one for all of them)
-        if not comes_from_fit_df:
-            # Perform pre-conversion of inputs' units to self.default_units_in and always
-            # take the value. This is because self.objfunc will expect non-unit-laden inputs
-            # that are nevertheless valued as if with units of self.default_units_in.
-            # This is unnecessary if the data came from the method fit_dataframe, hence the
-            # if statement
-            fixed_regressors = {
-                k: convert_and_get_magnitude(
-                    v,
-                    self.default_units_in[k],
-                    name=k,
-                    function_name=self.model_function.__name__,
-                )
-                for k, v in fixed_regressors.items()
-            }
-            regressors_to_fit = {
-                k: convert_and_get_magnitude(
-                    v,
-                    self.default_units_in[k],
-                    name=k,
-                    function_name=self.model_function.__name__,
-                )
-                for k, v in regressors_to_fit.items()
-            }
-            # (fit_dataframe checks this itself, once for all samples)
-            check_guesses_within_bounds(regressors_to_fit, regr_to_fit_bounds)
+        # The fit itself, for inputs that are already bare magnitudes in
+        # self.default_units_in (as fit_dataframe makes them): no unit conversion,
+        # bounds check or summary. fit() does those, then calls this.
 
         # turn regressors dictionary into Parameters object (passed into minimize())
         regr_params_object = Parameters()
@@ -858,23 +801,72 @@ class TracerModel:
                 k, regressors_to_fit[k], vary=True, min=_min, max=_max
             )
 
-        fitted = self._fit(
+        # fit objective function to provided data
+        fit_result = minimize(
+            self.objfunc,
             regr_params_object,
+            args=(tracers, obs_tr, obs_tr_errs),
+            # With measurement errors, the standard errors of the fitted parameters
+            # follow from them alone, and chi2 tests the model. lmfit's default
+            # scales them by sqrt(reduced chi2), which is only meaningful when the
+            # errors are unknown (and must be estimated from the residuals).
+            scale_covar=obs_tr_errs is None,
+        )
+        return fit_result
+
+    def fit(
+        self,
+        fixed_regressors: dict,
+        regressors_to_fit: dict,
+        tracers: list,
+        obs_tr: np.ndarray,
+        obs_tr_errs: np.ndarray | None,
+        regr_to_fit_bounds: dict | None = None,
+        print_summary: bool = True,
+    ):
+        # print_summary: print the fit summary (kept as .summary on the result either way)
+        # Perform pre-conversion of inputs' units to self.default_units_in and always
+        # take the value. This is because self.objfunc will expect non-unit-laden inputs
+        # that are nevertheless valued as if with units of self.default_units_in.
+        # (fit_dataframe converts its data itself and calls _fit directly.)
+        fixed_regressors = {
+            k: convert_and_get_magnitude(
+                v,
+                self.default_units_in[k],
+                name=k,
+                function_name=self.model_function.__name__,
+            )
+            for k, v in fixed_regressors.items()
+        }
+        regressors_to_fit = {
+            k: convert_and_get_magnitude(
+                v,
+                self.default_units_in[k],
+                name=k,
+                function_name=self.model_function.__name__,
+            )
+            for k, v in regressors_to_fit.items()
+        }
+        # (fit_dataframe checks this itself, once for all samples)
+        check_guesses_within_bounds(regressors_to_fit, regr_to_fit_bounds)
+
+        fitted = self._fit(
+            fixed_regressors,
+            regressors_to_fit,
             tracers,
             obs_tr,
             obs_tr_errs,
-            mc_factors,
+            regr_to_fit_bounds,
         )
 
-        if not comes_from_fit_df:
-            fitted.summary = fit_summary(
-                {None: fitted},
-                self.model_function.__name__,
-                {r: self.default_units_in[r] for r in regressors_to_fit},
-                weighted=obs_tr_errs is not None,
-            )
-            if print_summary:
-                print(fitted.summary)
+        fitted.summary = fit_summary(
+            {None: fitted},
+            self.model_function.__name__,
+            {r: self.default_units_in[r] for r in regressors_to_fit},
+            weighted=obs_tr_errs is not None,
+        )
+        if print_summary:
+            print(fitted.summary)
         return fitted
 
     def fit_dataframe(
@@ -995,7 +987,7 @@ class TracerModel:
                     _obs_tr_errs = None
                 else:
                     _obs_tr_errs = tracer_errs_matrix[:, j]
-                fitresult_j = self.fit(
+                fitresult_j = self._fit(
                     fixed_regressors={
                         r: obs_foreach_fixed_regressor[r][j] for r in fixed_regressors
                     },
@@ -1004,7 +996,6 @@ class TracerModel:
                     obs_tr=tracer_obs_matrix[:, j],
                     obs_tr_errs=_obs_tr_errs,
                     regr_to_fit_bounds=regr_to_fit_bounds,
-                    comes_from_fit_df=True,
                 )
                 params_out_j = np.array(
                     [

@@ -55,7 +55,7 @@ def batched_and_lmfit(name, monkeypatch):
 
     lmfit_params, lmfit_chi2 = [], []
     for (sample, _), row in draws.iterrows():
-        result = model.fit(
+        result = model._fit(
             fixed_regressors=row["drawn"].drop(TRACERS).to_dict(),
             regressors_to_fit=initial,
             tracers=TRACERS,
@@ -63,7 +63,6 @@ def batched_and_lmfit(name, monkeypatch):
             # MC fits weight the residuals by the measurement errors, as fits without MC
             obs_tr_errs=data.loc[sample, [f"{t} err" for t in TRACERS]].to_numpy(float),
             regr_to_fit_bounds=bounds,
-            comes_from_fit_df=True,
         )
         lmfit_params.append([result.params[p].value for p in fitted])
         lmfit_chi2.append(result.chisqr)
