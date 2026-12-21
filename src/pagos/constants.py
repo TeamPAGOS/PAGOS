@@ -297,6 +297,22 @@ ArNeN2_HAMMEEMERSON_04_COEFFS = {
     },
 }
 
+# coefficients from Weiss and Price 1980 solubility function F for CO2, in mol/kg/atm
+# of moist air (water vapour and fugacity corrections included). Same form as the
+# Warner and Weiss 1985 function for the CFCs.
+CO2_WEISSPRICE_80_COEFFS = {
+    "CO2": {
+        "a1": -162.8301,
+        "a2": 218.2968,
+        "a3": 90.9241,
+        "a4": -1.47696,
+        "b1": pQ(0.025695, "permille^-1"),
+        "b2": pQ(-0.025225, "permille^-1"),
+        "b3": pQ(0.0049867, "permille^-1"),
+    },
+}
+
+
 # ice fractionation coefficients for dissolved gases undergoing freezing from seawater to
 # sea ice. NGs are from Loose et al. 2023. For salt, 0.3 was assumed according to
 # Loose 2016. Others assumed to be 0 for now.

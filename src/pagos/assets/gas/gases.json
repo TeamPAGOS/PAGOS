@@ -53,6 +53,12 @@
             "abn [mol_g/mol]": 0.781,
             "vmol [ccSTP_g/mol_g]": 22403.8633496,
             "mmol [g_g/mol_g]": 28.0134
+        },
+        "CO2": {
+            "name":"CO2",
+            "abn [mol_g/mol]": 4.2e-4,
+            "vmol [ccSTP_g/mol_g]": 22263,
+            "mmol [g_g/mol_g]": 44.0095
         }
     }
 }
