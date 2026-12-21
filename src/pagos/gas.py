@@ -139,7 +139,7 @@ def calc_Sc(gas: str, T: float, S: float) -> float:
     match gas:
         case "He" | "Ne" | "Ar" | "Kr" | "Xe" | "N2":
             return __calc_Sc_HE17(gas, T, S)
-        case "CFC11" | "CFC12" | "SF6":
+        case "CFC11" | "CFC12" | "SF6" | "CO2":
             return __calc_Sc_W92(gas, T, S)
     raise NotImplementedError(f"Sc calculation not implemented for {gas}")
 

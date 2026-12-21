@@ -66,6 +66,10 @@ The current available gases in PAGOS are:
 - CFC-12 (`"CFC12"`)
 - SF<sub>6</sub> (`"SF6"`)
 - N2 (`"N2"`)
+- CO<sub>2</sub> (`"CO2"`)
+
+!!! note "Carbon dioxide"
+    CO<sub>2</sub> reacts with water, so its concentrations in PAGOS are of dissolved CO<sub>2</sub> (CO<sub>2</sub>(aq) + H<sub>2</sub>CO<sub>3</sub>), not of total dissolved inorganic carbon (DIC).
 
 ## Unit-aware functions
 All the calculation functions listed above are examples of `unit_aware` functions. The base calculations are written using regular Python syntax and then decorated using the `@unit_aware` decorator. For example, see `calc_dens`'s source code. The actual equation from the literature (Gill 1982) that this function emulates is

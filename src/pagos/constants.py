@@ -197,6 +197,12 @@ WANNINKHOF_92_COEFFS = {
         "C": pQ(4.1390, "K^-2"),
         "D": pQ(0.052106, "K^-3"),
     },
+    "CO2": {
+        "A": pQ(1911.1, "dimensionless"),
+        "B": pQ(118.11, "K^-1"),
+        "C": pQ(3.4527, "K^-2"),
+        "D": pQ(0.041320, "K^-3"),
+    },
 }
 WANNINKHOF_92_SALTFACTOR_COEFFS = {
     "f0": pQ(1.052, "dimensionless"),
