@@ -58,6 +58,7 @@ c2 = calc_Ceq("Kr", 30, 11, 0.97) # with no keywords, gas argument must come fir
 
 ## Built-in gases
 The current available gases in PAGOS are:
+
 - Helium (`"He"`)
 - Neon (`"Ne"`)
 - Argon (`"Ar"`)
@@ -155,8 +156,10 @@ N<sub>2</sub>O now works like any other gas, in units, functions and models:
 10.61 nanomole_N2O / kilogram
 ```
 
-- **Units of the coefficients**: give plain numbers that fit the units under [Equations](#equations). PAGOS cannot tell if they are for other units. The solubility must be **per kg** of water. Papers often have a second set of coefficients per litre, which would give results that are wrong by up to about 3%, without an error.
-- **Molar volume**: if you leave out `molar_volume`, PAGOS uses that of an ideal gas, 22414 ccSTP/mol. This only affects `ccSTP` units and `molvol`, but there it can be off by more than 1% (1.5% for SF<sub>6</sub>, 0.7% for CO<sub>2</sub>).
+**Things to consider when adding a gas:**
+
+- **Units of the coefficients**: give plain numbers that fit the units under [Equations](#equations). PAGOS cannot tell if they are for other units. The solubility must be **per kg** of water (papers often will give solubility coefficients per *litre*).
+- **Molar volume**: if you leave out `molar_volume`, PAGOS uses that of an ideal gas, 22414 ccSTP/mol. This only affects `ccSTP` units and `molvol`.
 - **Every script needs its own `add_gas`**: the gas is gone when Python stops.
 - **Data cannot be changed later**: running the same `add_gas` again, e.g. in a notebook cell, is fine. With other data, or a changed function, it raises an error. To correct a mistake, restart Python (or the notebook kernel).
 - **Optional data**: `solubility`, `schmidt` and `ice_fractionation` can be left out. Only the functions that need them then raise an error for this gas. Ice fractionation is given as e.g. `[Constant(0.5, "my source")]`, with `from pagos import Constant`.
@@ -191,9 +194,11 @@ If the solubility or the Schmidt number is calculated with an equation that PAGO
 274.61 micromole_O2 / kilogram
 ```
 
+**Things to consider when using your own equation:**
+
 - **The function** must take the gas, the temperature and the salinity, in that order, and the first must be called `gas`. It also needs the `@unit_aware` line, which gives the units of the temperature, the salinity and the result (see [Unit-aware functions](#unit-aware-functions)). In that line, write the units of the result with the general `mol_g`: `mol_O2` does not exist until `add_gas` has run. Inside the function, use the units of the gas, e.g. `mol_O2`, or `f"mol_{gas}/kg"` if several gases share the function.
-- **Solubility**: the function returns $C^\ast$, the concentration in equilibrium with 1 atm of moist air, per kg of water. PAGOS corrects for other pressures.
-- **Schmidt number**: the function returns a `"dimensionless"` number.
+- **Solubility**: the function should return $C^\ast$, the concentration in equilibrium with 1 atm of moist air, per kg of water. PAGOS corrects for other pressures.
+- **Schmidt number**: the function should return a `"dimensionless"` number.
 - **Check your function**: `add_gas` only checks that it runs and returns the right units, not that the numbers are sensible. Compare it with a value from the paper, as with the 274.61 µmol/kg above.
 - **Source**: PAGOS stores the docstring of the function as the source, e.g. in `O2.sources`. Without a docstring, the source is `None`.
 - **Derivatives**: `calc_dCeq_dT`, `calc_dCeq_dS` and the `qs_dwarf` model need the derivatives of $C^\ast$. PAGOS calculates them numerically. To use analytic derivatives instead, write them as functions of `gas, T, S` too, in `mol_g/kg/K` and `mol_g/kg/permille`, and give `add_gas` a `SolubilityForm` (`from pagos import SolubilityForm`). You can leave out either of the two:
@@ -312,6 +317,7 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
     ...
 ```
 The `default_units_in` argument does two things:
+
 1. If no units are present in the function arguments, the `default_units_in` are assumed. E.g. literal float `T=10` passed to `calc_dens` -> equivalent to passing `pQ(10, 'degC')`)
 2. If units are present and different from `default_units_in`, conversion happens before the function is run. E.g. quantity `T=pQ(283.15, K)` passed to `calc_dens` -> equivalent to passing `pQ(10, 'degC')`.
 

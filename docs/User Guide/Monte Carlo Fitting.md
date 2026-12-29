@@ -41,6 +41,7 @@ print(dataset)
 ```
 
 We will imagine the scenario where we have just received these data, with no knowledge of which particular model would be apt. We also state from the beginning that:
+
 1. Our tracer concentration measurements are in cc<sub>STP</sub>/g
 2. Our salinity measurements are in permille
 3. Our pressure measurements are in mbar
@@ -286,6 +287,7 @@ Pearson r² between each source of uncertainty and each fitted parameter, median
   S (drawn)     0.00 (0.00 to 0.02)    0.00 (0.00 to 0.00)    0.00 (0.00 to 0.00)
   p (drawn)     0.01 (0.00 to 0.33)    0.00 (0.00 to 0.00)    0.00 (0.00 to 0.02)
 ```
+
 1. For most samples, `T` is about as well constrained as in the single fit, and is still mostly determined by Xe. Sample 4 is an exception.
 2. For samples 1, 6 and 9, the mean `A` is absurd (27 to 54 mol/kg!). A few draws run away to enormous `A`, and these dominate the mean and standard deviation. The medians, from `np.median(fit_ce_mc.get_results("A"), axis=1)`, are sensible: 6.6e-5, 6.3e-4 and 1.2e-4 mol/kg.
 3. `F` is mostly affected by Ar.

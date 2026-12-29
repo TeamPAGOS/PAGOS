@@ -7,6 +7,7 @@ from pagos import pQ
 sum_temp = pQ(10, 'degC') + pQ(20, 'degC')
 ```
 Should the value of `sum_temp` be:
+
 - (10 + 20) °C = 30 °C?
 - (10 °C = 283.15 K) + (20 °C = 293.15 K) = 576.3 K = 303 °C?
 - Some other combination?

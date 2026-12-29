@@ -24,6 +24,7 @@ Because `calc_Ceq` and `abn` have their own default output units, PAGOS will thr
 pint.errors.DimensionalityError: Cannot convert from 'mole_Ar / mole' ([amount_Ar] / [substance]) to 'mole_Ar / kilogram' ([amount_Ar] / [mass])
 ```
 A `DimensionalityError` was thrown here because:
+
 - `A` was passed as a float, and is thus _dimensionless_,
 - `A * z` therefore evaluates to a quantity with units of $[A]\times[z]=[z]=\mathrm{mol_{Ar}/mol}$,
 - but `Ceq` has units of $\mathrm{mol_{Ar}/kg}$,
