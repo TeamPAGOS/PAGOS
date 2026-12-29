@@ -116,7 +116,47 @@ The ice fractionation coefficient is a single number, so it has a `value` instea
 'Loose et al. 2023'
 ```
 
-`GASES` is only for looking things up: its gases cannot be changed, and functions take the name of the gas (`"Ar"`), not the object.
+`GASES` is only for looking things up: its gases cannot be changed (but you can [add a gas](#adding-a-gas)), and functions take the name of the gas (`"Ar"`), not the object.
+
+### Adding a gas
+You can add a gas that PAGOS does not have with `add_gas`, if its solubility and Schmidt number are calculated with one of the [equations](#equations) below. For example, for N<sub>2</sub>O:
+```py
+>>> from pagos import CalcMethod, add_gas
+>>> N2O = add_gas(
+...     name="N2O",
+...     molar_mass=44.013,     # g/mol
+...     molar_volume=22252,    # ccSTP/mol
+...     abundance=335e-9,      # mol/mol
+...     solubility=[
+...         CalcMethod(
+...             form="vantHoffQuad_SLin",
+...             coeffs={
+...                 "a1": -168.2459, "a2": 226.0894, "a3": 93.2817, "a4": -1.48693,
+...                 "b1": -0.060361, "b2": 0.033765, "b3": -0.0051862,
+...             },
+...             source="Weiss & Price 1980",
+...         )
+...     ],
+...     schmidt=[
+...         CalcMethod(
+...             form="cubic_T",
+...             coeffs={"A": 2055.6, "B": 137.11, "C": 4.3173, "D": 0.054350},
+...             source="Wanninkhof 1992",
+...         )
+...     ],
+... )
+```
+N<sub>2</sub>O now works like any other gas, in units, functions and models:
+```py
+>>> from pagos.gas import calc_Ceq
+>>> print(f"{calc_Ceq('N2O', 10, 35, 1).to('nmol_N2O/kg'):.2f}")
+10.61 nanomole_N2O / kilogram
+```
+
+- **Units of the coefficients**: give plain numbers in the units of the equation. The solubility must be **per kg** of water. Papers often have a second set of coefficients per litre, which would give results that are wrong by up to about 3%, without an error.
+- **Every script needs its own `add_gas`**: the gas is gone when Python stops.
+- **Data cannot be changed later**: to correct a mistake, restart Python (or the notebook kernel).
+- **Optional data**: `solubility`, `schmidt` and `ice_fractionation` can be left out. Only the functions that need them then raise an error for this gas. Ice fractionation is given as e.g. `[Constant(0.5, "my source")]`, with `from pagos import Constant`.
 
 ### Equations
 In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`.

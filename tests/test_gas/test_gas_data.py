@@ -28,8 +28,10 @@ def test_gas():
 
 
 def test_all_gases_are_read():
-    assert list(GASES) == list(gases_info)
-    for name, gas in GASES.items():
+    # (test_add_gas.py may have added others after them)
+    assert list(GASES)[: len(gases_info)] == list(gases_info)
+    for name in gases_info:
+        gas = GASES[name]
         assert gas.name == name
         for prop in ("solubility", "schmidt"):
             assert [

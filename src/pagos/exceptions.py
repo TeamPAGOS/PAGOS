@@ -73,6 +73,19 @@ class PAGOSUnitError(Exception):
         )
 
 
+class UnknownGasError(NotImplementedError, KeyError):
+    """A gas that is not in GASES was asked for."""
+
+    def __init__(self, gas, known_gases):
+        super().__init__(
+            f"PAGOS does not know the gas {gas!r}, only {', '.join(known_gases)}. "
+            "Use pagos.add_gas to add another gas."
+        )
+
+    # a KeyError would show the message in quotes
+    __str__ = Exception.__str__
+
+
 # What the message says when from_units is None. None never means "unit-less" in
 # PAGOS, so the two cases are told apart:
 # * when a function is called, a value without units is a plain number

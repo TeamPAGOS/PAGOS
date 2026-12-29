@@ -15,5 +15,6 @@ __version__ = "0.6.1"
 __author__ = "Stanley Scott and Chiara-Marlen Hubner"
 
 from .core import pQ
-from .gas_data import GASES
+from .gas import add_gas
+from .gas_data import GASES, CalcMethod, Constant
 from .modelling import TracerModel

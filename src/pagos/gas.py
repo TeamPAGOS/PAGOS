@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import ast
+import math
+import re
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from numbers import Real
+from types import MappingProxyType
 from typing import Callable
 
 import numpy as np
@@ -17,8 +21,9 @@ from pagos.constants import (
     WANNINKHOF_92_SALTFACTOR_COEFFS,
 )
 from pagos.core import unit_aware, unit_lookup
-from pagos.gas_data import GASES
-from pagos.units import PAGOSQuantity, pQ
+from pagos.exceptions import UnknownGasError
+from pagos.gas_data import GASES, CalcMethod, Constant, Gas
+from pagos.units import PAGOSQuantity, define_gas_units, pQ, ureg
 from pagos.water import calc_kinvisc, calc_vappres, calc_vappres_Tderiv
 
 
@@ -55,16 +60,22 @@ def find_coeffs(gas: str, prop: str, form: str) -> Mapping[str, float]:
 
 class FormByGas(dict):
     # {gas: what `forms` has for the form it uses}, for one property ("solubility" or
-    # "schmidt"). A gas uses the first form listed for it in gases.json.
+    # "schmidt"). A gas uses the first form listed for it in gases.json (or add_gas).
     def __init__(self, prop: str, forms: dict):
         self.prop = prop
-        for name, gas in GASES.items():
-            methods = getattr(gas, prop)
-            if methods:
-                self[name] = forms[methods[0].form]
+        self.forms = forms
+        for gas in GASES.values():
+            self.add(gas)
+
+    def add(self, gas: Gas):
+        methods = getattr(gas, self.prop)
+        if methods:
+            self[gas.name] = self.forms[methods[0].form]
 
     # a clear error for a gas that is not in the dictionary
     def __missing__(self, gas):
+        if gas not in GASES:
+            raise UnknownGasError(gas, GASES)
         raise NotImplementedError(f"No {self.prop} calculation implemented for {gas}")
 
 
@@ -155,7 +166,7 @@ def get_ice_frac_coeff(gas: str):
     # TODO update the values in gases.json after review of the literature
     if gas == "S":  # salt
         return ICE_FRACTIONATION_SALT
-    if gas not in GASES or not GASES[gas].ice_fractionation:
+    if not GASES[gas].ice_fractionation:
         raise NotImplementedError(f"No ice fractionation coefficient for {gas}")
     return GASES[gas].ice_fractionation[0].value
 
@@ -478,3 +489,149 @@ def calc_dCeq_dp(
     # calculation of C*, the gas solubility/water-side concentration expressed in mol/kg
     Cstar = calc_Cstar(gas, T, S, ab)
     return Cstar / (PAT - e_w)
+
+
+# the coefficients of each form and their units, by property
+COEFF_UNITS = {
+    "solubility": {
+        "vantHoffLin_SQuad": VANTHOFFLIN_SQUAD_UNITS,
+        "vantHoffQuad_SLin": VANTHOFFQUAD_SLIN_UNITS,
+        "scaledCubic_SLin": SCALEDCUBIC_SLIN_UNITS,
+    },
+    "schmidt": {
+        "eyring": EYRING_UNITS,
+        "cubic_T": CUBIC_T_UNITS,
+    },
+}
+
+
+def is_number(x) -> bool:
+    return isinstance(x, Real) and math.isfinite(x)
+
+
+def check_methods(prop: str, methods: list[CalcMethod]) -> tuple[CalcMethod, ...]:
+    # The methods given to add_gas for a property ("solubility" or "schmidt"): raises an
+    # error if PAGOS could not calculate with one of them, and returns read-only copies
+    if not isinstance(methods, (list, tuple)):
+        raise TypeError(f"{prop} must be a list of CalcMethods")
+    forms = COEFF_UNITS[prop]
+    checked = []
+    for method in methods:
+        if not isinstance(method, CalcMethod):
+            raise TypeError(f"{prop} must be a list of CalcMethods, not of {method!r}")
+        if method.form not in forms:
+            raise ValueError(
+                f"PAGOS has no {prop} form {method.form!r}, only {', '.join(forms)}"
+            )
+        names = list(forms[method.form])
+        if set(method.coeffs) != set(names):
+            raise ValueError(
+                f"the {prop} form {method.form} needs the coefficients "
+                f"{', '.join(names)}, not {', '.join(method.coeffs)}"
+            )
+        for name, value in method.coeffs.items():
+            if not is_number(value):
+                raise TypeError(
+                    f"the coefficient {name} of {method.form} must be a plain number "
+                    f"in '{forms[method.form][name]}', not {value!r}"
+                )
+        if not method.source:
+            raise ValueError(f"the {prop} form {method.form} needs a source")
+        checked.append(replace(method, coeffs=MappingProxyType(dict(method.coeffs))))
+    return tuple(checked)
+
+
+def check_constants(prop: str, constants: list[Constant]) -> tuple[Constant, ...]:
+    # as check_methods, for a dimensionless property with single values
+    if not isinstance(constants, (list, tuple)):
+        raise TypeError(f"{prop} must be a list of Constants")
+    checked = []
+    for constant in constants:
+        if not isinstance(constant, Constant):
+            raise TypeError(f"{prop} must be a list of Constants, not of {constant!r}")
+        if not constant.source:
+            raise ValueError(f"the {prop} value {constant.value} needs a source")
+        value = constant.value
+        if is_number(value):
+            value = pQ(value, "dimensionless")
+        checked.append(replace(constant, value=value.to("dimensionless")))
+    return tuple(checked)
+
+
+def add_gas(
+    name: str,
+    molar_mass: float,
+    molar_volume: float,
+    abundance: float,
+    solubility: list[CalcMethod] = (),
+    schmidt: list[CalcMethod] = (),
+    ice_fractionation: list[Constant] = (),
+) -> Gas:
+    """Adds a gas to PAGOS, for as long as Python runs. It can then be used like the
+    gases of PAGOS: in units (e.g. mol_N2O), in the gas functions and in models.
+
+    The solubility and the Schmidt number must be calculated with equations that PAGOS
+    has. The first method (or value) in each list is the one PAGOS uses. Without any,
+    the functions that need them raise an error for this gas.
+
+    Args:
+        name (str): name of the gas, of letters and digits
+        molar_mass (float): in g/mol
+        molar_volume (float): in ccSTP/mol. If you do not know it, use that of an ideal
+            gas, 22414 (1.5% too high for SF6, 0.7% for CO2). It is only used for ccSTP
+            units and molvol.
+        abundance (float): in the atmosphere, in mol/mol
+        solubility (list[CalcMethod]): methods for calculating C*
+        schmidt (list[CalcMethod]): methods for calculating the Schmidt number
+        ice_fractionation (list[Constant]): partitioning coefficients between ice and
+            water
+
+    Returns:
+        Gas: the new gas, also available as GASES[name]
+    """
+    # Check everything before changing anything, so that a mistake leaves no half-added
+    # gas behind. ("g" and "gas" are generic units, e.g. mol_g, and "S" is salt.)
+    if not re.fullmatch("[A-Za-z0-9]+", name) or name in ("g", "gas", "S"):
+        raise ValueError(
+            f"{name!r} cannot be the name of a gas: use letters and digits only, and "
+            "not g, gas or S"
+        )
+    for argument, value, units in (
+        ("molar_mass", molar_mass, "g/mol"),
+        ("molar_volume", molar_volume, "ccSTP/mol"),
+        ("abundance", abundance, "mol/mol"),
+    ):
+        if not is_number(value) or value <= 0:
+            raise ValueError(
+                f"{argument} must be a positive number in {units}, not {value!r}"
+            )
+    solubility = check_methods("solubility", solubility)
+    schmidt = check_methods("schmidt", schmidt)
+    ice_fractionation = check_constants("ice_fractionation", ice_fractionation)
+
+    is_new = name not in GASES
+    if is_new:
+        define_gas_units(ureg, name, molar_mass, molar_volume)
+    gas = Gas(
+        name=name,
+        molar_mass=pQ(molar_mass, f"g_{name}/mol_{name}"),
+        molar_volume=pQ(molar_volume, f"ccSTP_{name}/mol_{name}"),
+        abundance=pQ(abundance, f"mol_{name}/mol"),
+        solubility=solubility,
+        schmidt=schmidt,
+        ice_fractionation=ice_fractionation,
+    )
+    if not is_new:
+        # PAGOS caches the data of a gas the first time they are used, so they cannot be
+        # changed. Adding the same gas again (e.g. re-running a notebook cell) is fine.
+        if gas != GASES[name]:
+            raise ValueError(
+                f"PAGOS already has a gas {name!r} with other data. Use another name, "
+                "or restart Python if you added it yourself and want to change it."
+            )
+        return GASES[name]
+
+    GASES[name] = gas
+    SOLUBILITY.add(gas)
+    SCHMIDT.add(gas)
+    return gas
