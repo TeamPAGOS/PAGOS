@@ -920,6 +920,188 @@ def test_returned_value_without_units_is_converted_when_called():
         h("Ar", pQ(1, "m"))
 
 
+def test_arithmetic_with_ignored_units():
+    # PAGOS ignores the units of x and y (None), so the calculation is left to Pint, or
+    # to Python for plain numbers, when the function is called
+    @unit_aware({"x": None, "y": None}, None)
+    def add(x, y):
+        return x + y
+
+    @unit_aware({"x": None, "y": None}, None)
+    def subtract(x, y):
+        return x - y
+
+    @unit_aware({"x": None, "y": None}, None)
+    def multiply(x, y):
+        return x * y
+
+    @unit_aware({"x": None, "y": None}, None)
+    def divide(x, y):
+        return x / y
+
+    assert (add(4, 2), subtract(4, 2), multiply(4, 2), divide(4, 2)) == (6, 2, 8, 2)
+    a, b, t = pQ(4.0, "m"), pQ(200.0, "cm"), pQ(2.0, "s")
+    for result, expected in (
+        (add(a, b), pQ(6, "m")),
+        (subtract(a, b), pQ(2, "m")),
+        (multiply(a, t), pQ(8, "m*s")),
+        (divide(a, t), pQ(2, "m/s")),
+    ):
+        assert result.units == expected.units
+        assert result.magnitude == approx(expected.magnitude)
+    with raises(pint.DimensionalityError):
+        add(a, t)
+
+
+def test_arithmetic_with_ignored_units_and_plain_numbers():
+    @unit_aware({"x": None, "n": "dimensionless"}, None)
+    def f(x, n):
+        return FACTOR * x**2 / n
+
+    assert f(3, 2) == approx(9)
+    result = f(pQ(3.0, "m"), 2)
+    assert result.units == pQ(1, "m^2").units
+    assert result.magnitude == approx(9)
+
+
+def test_result_with_ignored_units_is_converted_when_called():
+    @unit_aware({"x": None, "y": None}, "km/hr")
+    def speed(x, y):
+        return x / y
+
+    result = speed(pQ(10.0, "m"), pQ(1.0, "s"))
+    assert result.units == pQ(1, "km/hr").units
+    assert result.magnitude == approx(36)
+
+
+@pytest.mark.parametrize("x_units, y_units", [(None, "s"), ("s", None)])
+def test_arithmetic_with_ignored_and_known_units_raises(x_units, y_units):
+    # the argument in s is a plain number inside the rewritten function, so its units
+    # would be lost without any error
+    match = r"ignores \(None\).*'second'"
+    units = {"x": x_units, "y": y_units}
+    with raises(PAGOSUnitError, match=match):
+
+        @unit_aware(units, None)
+        def add(x, y):
+            return x + y
+
+    with raises(PAGOSUnitError, match=match):
+
+        @unit_aware(units, None)
+        def multiply(x, y):
+            return x * y
+
+    with raises(PAGOSUnitError, match=match):
+
+        @unit_aware(units, None)
+        def divide(x, y):
+            return x / y
+
+
+def test_ignored_units_and_percent_raises():
+    # percent is dimensionless, but not a plain number: 20 percent is 0.2
+    with raises(PAGOSUnitError, match="'percent'"):
+
+        @unit_aware({"x": None, "y": "percent"}, None)
+        def f(x, y):
+            return x * y
+
+
+IGNORED = {"x": None, "y": None}
+
+
+def test_numpy_functions_with_ignored_units():
+    # the units of the result are left to Pint, or to NumPy for plain numbers
+    @unit_aware(IGNORED, None)
+    def f_sqrt(x, y):
+        return np.sqrt(x * y)
+
+    @unit_aware(IGNORED, None)
+    def f_square(x, y):
+        return np.square(x)
+
+    @unit_aware(IGNORED, None)
+    def f_cbrt(x, y):
+        return np.cbrt(x)
+
+    @unit_aware(IGNORED, None)
+    def f_reciprocal(x, y):
+        return np.reciprocal(x)
+
+    @unit_aware(IGNORED, None)
+    def f_multiply(x, y):
+        return np.multiply(x, y)
+
+    @unit_aware(IGNORED, None)
+    def f_divide(x, y):
+        return np.divide(x, y)
+
+    @unit_aware(IGNORED, None)
+    def f_maximum(x, y):
+        return np.maximum(x, y)
+
+    @unit_aware(IGNORED, None)
+    def f_sum(x, y):
+        return np.sum(x)
+
+    @unit_aware(IGNORED, None)
+    def f_std(x, y):
+        return np.std(x)
+
+    @unit_aware(IGNORED, None)
+    def f_var(x, y):
+        return np.var(x)
+
+    x, y = np.array([4.0, 9.0]), np.array([9.0, 1.0])
+    for f, plain, units in (
+        (f_sqrt, np.sqrt(x * y), "m"),
+        (f_square, x**2, "m^2"),
+        # (Pint rounds the exponent 1/3 to 0.333333)
+        (f_cbrt, np.cbrt(x), np.cbrt(pQ(1, "m")).units),
+        (f_reciprocal, 1 / x, "m^-1"),
+        (f_multiply, x * y, "m^2"),
+        (f_divide, x / y, ""),
+        (f_maximum, np.maximum(x, y), "m"),
+        (f_sum, 13, "m"),
+        (f_std, 2.5, "m"),
+        (f_var, 6.25, "m^2"),
+    ):
+        assert f(x, y) == approx(plain)
+        result = f(pQ(x, "m"), pQ(y, "m"))
+        assert (result / pQ(1, units)).to("dimensionless").magnitude == approx(plain)
+
+
+def test_numpy_functions_with_ignored_and_known_units_raise():
+    # as for +, * and /: the units of y would be lost without any error
+    units = {"x": None, "y": "s"}
+    match = r"ignores \(None\).*'second'"
+    with raises(PAGOSUnitError, match=match):
+
+        @unit_aware(units, None)
+        def f_multiply(x, y):
+            return np.multiply(y, x)
+
+    with raises(PAGOSUnitError, match=match):
+
+        @unit_aware(units, None)
+        def f_maximum(x, y):
+            return np.maximum(x, y)
+
+    with raises(PAGOSUnitError, match=match):
+
+        @unit_aware(units, None)
+        def f_arctan2(x, y):
+            return np.arctan2(x, y)
+
+    with raises(PAGOSUnitError, match=match):
+        # a literal 0 fits any units, so the result has the ignored units of x
+
+        @unit_aware(units, None)
+        def f_maximum_0(x, y):
+            return np.maximum(0, x) * y
+
+
 if __name__ == "__main__":
     test_AST_with_to_inside_function()
     test_AST_with_simple_multiplication()

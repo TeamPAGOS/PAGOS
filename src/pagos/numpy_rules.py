@@ -167,7 +167,7 @@ def get_numpy_output_units(output_rule, arg_units: list):
         return arg_units[0]
     if output_rule in OUTPUT_OPERATIONS:
         # get_op_output_unit works on quantities, so we give it dummy ones with the
-        # right units (arguments whose units are ignored stay plain numbers)
-        dummies = [1 if u is None else ureg.Quantity(1, u) for u in arg_units]
+        # right units (none are ignored here: see handle_numpy_function in core)
+        dummies = [ureg.Quantity(1, u) for u in arg_units]
         return ureg.Unit(get_op_output_unit(output_rule, arg_units[0], dummies))
     return ureg.Unit(output_rule)

@@ -18,6 +18,7 @@ from pint.util import UnitsContainer
 from pagos.exceptions import PAGOSUnitError
 from pagos.numpy_rules import (
     FUNCTION_OUTPUT_RULES,
+    OUTPUT_OPERATIONS,
     get_numpy_output_units,
     get_numpy_rule,
 )
@@ -1724,6 +1725,26 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         if not unit_args or any(a.units is UNASSIGNED for a in unit_args):
             return
 
+        # Arguments whose units PAGOS ignores (None), as in visit_BinOp: if the function
+        # combines them with others (e.g. np.maximum, np.multiply), these must be ignored
+        # too, or dimensionless. Literal zeros and NaNs fit any units.
+        ignored = [a for a in unit_args if a.units is None]
+        if ignored and (
+            input_rule == "all_consistent" or output_rule in OUTPUT_OPERATIONS
+        ):
+            for a in unit_args:
+                if (
+                    a.units is not None
+                    and a.units != ureg.Unit("dimensionless")
+                    and not is_0_or_nan_literal(a)
+                ):
+                    raise PAGOSUnitError(None, a.units, node=ignored[0], combining=True)
+            # so the units of the result are only known when the function is called,
+            # unless they are always the same (e.g. radian for np.arctan2)
+            if output_rule == "match_input" or output_rule in OUTPUT_OPERATIONS:
+                node.units = None
+                return
+
         # convert the arguments, according to the input rule
         if input_rule == "all_consistent":
             # the units of the first argument, but a literal zero or NaN takes any
@@ -1794,6 +1815,34 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
         # operation conversions that require a and b to have units:
         ua: pint.Unit = node.left.units
         ub: pint.Unit = node.right.units
+
+        # units that PAGOS ignores (None): they are only known when the function is called
+        if (
+            (ua is None or ub is None)
+            and ua is not UNASSIGNED
+            and ub is not UNASSIGNED
+            and node.units is UNASSIGNED
+            and isinstance(
+                node.op,
+                (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Pow),
+            )
+        ):
+            # a variable re-assigned on this pass gets its new units on the next one
+            if any(
+                isinstance(operand, ast.Name) and operand.id in self.convertlock
+                for operand in (node.left, node.right)
+            ):
+                return self.generic_visit(node)
+            # None with None, or with a dimensionless number, is left to Python
+            # (and Pint) when the function is called:    -> None
+            # None with any other units is refused: that operand is already a plain
+            # number by then, so its units would silently be lost.
+            ignored, other = (node.left, ub) if ua is None else (node.right, ua)
+            if other is not None and other != ureg.Unit("dimensionless"):
+                raise PAGOSUnitError(None, other, node=ignored, combining=True)
+            ret_node.units = None
+            return self.generic_visit(ret_node)
+
         if ua is not UNASSIGNED and ub is not UNASSIGNED and node.units is UNASSIGNED:
             if isinstance(node.op, (ast.Add, ast.Sub)):
                 if is_0_or_nan_literal(node.left):

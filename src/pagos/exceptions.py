@@ -16,7 +16,8 @@ class PAGOSUnitError(Exception):
     * when the units inside a unit-aware function do not fit together, while the
       function is rewritten (see core.rewrite_function): raised with the node whose
       units are wrong, and `locate` then adds to the message where that node is in
-      the user's function.
+      the user's function. `combining` means that the node's units are ignored (None),
+      but it is e.g. multiplied by something in `to_units`.
     """
 
     def __init__(
@@ -27,8 +28,10 @@ class PAGOSUnitError(Exception):
         input_name: str | None = None,
         function_name: str | None = None,
         output_of: str | None = None,
+        combining: bool = False,
     ):
         self.node = node
+        self.combining = combining
         self.from_units = from_units
         self.to_units = to_units
         if input_name is not None:
@@ -56,9 +59,15 @@ class PAGOSUnitError(Exception):
         operand = _source_of(self.node, source)
         operation = _source_of(self.node.parent, source)
         line = func.__code__.co_firstlineno + self.node.lineno - 1
+        if self.combining:
+            problem = (
+                f"be combined with a value in '{self.to_units}' "
+                "(give the argument units instead of None)"
+            )
+        else:
+            problem = f"be converted to '{self.to_units}'"
         self.args = (
-            f"{operand} {_has_units(self.from_units, IGNORED)} "
-            f"be converted to '{self.to_units}' "
+            f"{operand} {_has_units(self.from_units, IGNORED)} {problem} "
             f"--- offense found when attempting {operation}\n"
             f'  in {func.__name__}, "{func.__code__.co_filename}", line {line}',
         )
