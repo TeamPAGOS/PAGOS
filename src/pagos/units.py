@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import re
 from dataclasses import dataclass
 from math import isnan
 from typing import TypeAlias
@@ -64,44 +63,56 @@ def initialise_PAGOS_units(ureg: UnitRegistry):
         )
     )
 
-    # Specific gas units
-    for gas in gases_info:
-        gasname = gases_info[gas]["name"]
 
-        # Reference units of gas quantities are moles of the gas.
-        # These are defined as using the syntax UnitRegistry.define("mole_X = [amount_X] = mol_X"),
-        # where X stands for the gas species.
-        base_unit_definition = f"mole_{gasname} = [amount_{gasname}] = mol_{gasname}"
-        ureg.define(base_unit_definition)
+# The gases whose units (e.g. mol_He, g_He, ccSTP_He) are defined, see define_gas_units
+gas_names = []
 
-        # Definitions of units along with their converters
-        ureg.define(
-            UnitDefinition(
-                f"gram_{gasname}",  # name
-                f"g_{gasname}",  # symbol
-                (),  # aliases
-                GenericPAGOSConverter(
-                    scale=1 / _MOLAR_MASSES_G_G_PER_MOL_G[gasname]
-                ),  # converter
-                UnitsContainer(**{f"mol_{gasname}": 1}),  # reference unit
+
+def define_gas_units(
+    ureg: UnitRegistry, name: str, molar_mass: float, molar_volume: float
+):
+    """Defines the units of the amount of one gas.
+
+    Args:
+        name (str): name of the gas
+        molar_mass (float): in g/mol
+        molar_volume (float): in ccSTP/mol
+    """
+    if name in gas_names:
+        # Pint cannot change units properly: some conversions keep the old values
+        if (molar_mass, molar_volume) != (
+            _MOLAR_MASSES_G_G_PER_MOL_G[name],
+            _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[name],
+        ):
+            raise ValueError(
+                f"the units of {name} are already defined with another molar mass or "
+                "molar volume. Restart Python to change them."
             )
+        return
+    # The reference units are moles of the gas
+    ureg.define(f"mole_{name} = [amount_{name}] = mol_{name}")
+    ureg.define(
+        UnitDefinition(
+            f"gram_{name}",  # name
+            f"g_{name}",  # symbol
+            (),  # aliases
+            GenericPAGOSConverter(scale=1 / molar_mass),  # converter
+            UnitsContainer({f"mol_{name}": 1}),  # reference unit
         )
-
-        ureg.define(
-            UnitDefinition(
-                f"cubic_centimeter_STP_{gasname}",  # name
-                f"ccSTP_{gasname}",  # symbol
-                (
-                    f"cm3STP_{gasname}",
-                    f"cc_STP_{gasname}",
-                    f"cm3_STP_{gasname}",
-                ),  # aliases
-                GenericPAGOSConverter(
-                    scale=1 / _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[gasname]
-                ),  # converter
-                UnitsContainer(**{f"mol_{gasname}": 1}),  # reference unit
-            )
+    )
+    ureg.define(
+        UnitDefinition(
+            f"cubic_centimeter_STP_{name}",  # name
+            f"ccSTP_{name}",  # symbol
+            (f"cm3STP_{name}", f"cc_STP_{name}", f"cm3_STP_{name}"),  # aliases
+            GenericPAGOSConverter(scale=1 / molar_volume),  # converter
+            UnitsContainer({f"mol_{name}": 1}),  # reference unit
         )
+    )
+    # for the conversion of generic gas units, see PAGOSQuantity.of
+    _MOLAR_MASSES_G_G_PER_MOL_G[name] = molar_mass
+    _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[name] = molar_volume
+    gas_names.append(name)
 
 
 class PAGOSQuantity(UnitRegistry.Quantity):
@@ -183,24 +194,21 @@ class PAGOSQuantity(UnitRegistry.Quantity):
         return self._REGISTRY.Quantity(submag, specific_units)
 
 
-gas_names = [gas_info["name"] for gas_info in gases_info.values()]
-gasregex = r"(?:" + "|".join(re.escape(name) for name in gas_names) + r")"
-
-
 class PAGOSUnit(pint.UnitRegistry.Unit):
     """Same as regular Pint unit, but includes a gas property."""
 
     def __init__(self, units):
         super().__init__(units)
         self.gas = None
-        # match any specific gases in the unit and set the corresponding attribute
+        # find any specific gas in the unit and set the corresponding attribute, e.g.
+        # "Ar" for mole_Ar / kilogram
         for unit_name, _ in self._units.unit_items():
-            match = re.search(rf"_({gasregex})$", unit_name)
-            if match:
+            suffix = unit_name.rpartition("_")[2]
+            if suffix in gas_names:
                 if self.gas:
                     self.gas = "multiple"
                     break
-                self.gas = match.group(1)
+                self.gas = suffix
 
     @property
     def gas(self):
@@ -232,6 +240,13 @@ class PAGOSContextRegistry(pint.registry.GenericUnitRegistry[PAGOSQuantity, PAGO
 
 ureg = PAGOSContextRegistry(default_as_delta=False)
 initialise_PAGOS_units(ureg)
+for gas_info in gases_info.values():
+    define_gas_units(
+        ureg,
+        gas_info["name"],
+        gas_info["mmol [g_g/mol_g]"],
+        gas_info["vmol [ccSTP_g/mol_g]"],
+    )
 
 
 def pQ(value, units, gas: str = None) -> PAGOSQuantity:

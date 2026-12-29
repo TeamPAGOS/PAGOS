@@ -12,21 +12,11 @@ GASES_JSON = Path(gas.__file__).parent / "assets" / "gas" / "gases.json"
 GASES = json.loads(GASES_JSON.read_text(encoding="utf-8"))["gases"]
 
 # {property: {form: its coefficients and their units}}
-COEFFS = {
-    "solubility": {
-        "vantHoffLin_SQuad": gas.VANTHOFFLIN_SQUAD_UNITS,
-        "vantHoffQuad_SLin": gas.VANTHOFFQUAD_SLIN_UNITS,
-        "scaledCubic_SLin": gas.SCALEDCUBIC_SLIN_UNITS,
-    },
-    "schmidt": {
-        "eyring": gas.EYRING_UNITS,
-        "cubic_T": gas.CUBIC_T_UNITS,
-    },
-}
+COEFFS = gas.COEFF_UNITS
 
 
 def test_every_form_is_checked():
-    # a form added to gas.py must be added to COEFFS above
+    # a form added to gas.py must be added to COEFF_UNITS there
     assert set(COEFFS["solubility"]) == set(gas.SOLUBILITY_FORMS)
     assert set(COEFFS["schmidt"]) == set(gas.SCHMIDT_FORMS)
 
@@ -50,7 +40,6 @@ def test_ice_fractionation(name):
         assert entry["source"]
 
 
-@pytest.mark.parametrize("name", ["CO2", "Rn"])
-def test_no_ice_fractionation(name):
-    with pytest.raises(NotImplementedError, match=f"coefficient for {name}"):
-        gas.get_ice_frac_coeff(name)
+def test_no_ice_fractionation():
+    with pytest.raises(NotImplementedError, match="coefficient for CO2"):
+        gas.get_ice_frac_coeff("CO2")

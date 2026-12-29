@@ -39,5 +39,5 @@ def test_no_warning(gas, args):
 
 @pytest.mark.parametrize("func", [*FUNCTIONS.values(), calc_Sc])
 def test_unknown_gas(func):
-    with pytest.raises(NotImplementedError, match="implemented for Rn"):
+    with pytest.raises(NotImplementedError, match="does not know the gas 'Rn'"):
         func("Rn", 10, 35)

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from pagos.constants import ABUNDANCES, MOLAR_MASSES, MOLAR_VOLUMES, gases_info
+from pagos.exceptions import UnknownGasError
 from pagos.units import PAGOSQuantity, pQ
 
 # These classes are read-only (frozen): PAGOS caches the coefficients the first time they
@@ -17,9 +18,11 @@ from pagos.units import PAGOSQuantity, pQ
 class CalcMethod:
     """One published way to calculate a property (e.g. the Schmidt number) of a gas."""
 
-    form: str  # name of the equation, see SOLUBILITY_FORMS and SCHMIDT_FORMS in gas.py
+    # name of the equation, see SOLUBILITY_FORMS and SCHMIDT_FORMS in gas.py, or of the
+    # user's function given to add_gas (which has no coeffs, and maybe no source)
+    form: str
     coeffs: Mapping[str, float]  # plain numbers: their units belong to the form
-    source: str  # where the coefficients come from
+    source: str | None  # where the coefficients come from
     note: str | None = None
 
 
@@ -46,7 +49,7 @@ class Gas:
     ice_fractionation: tuple[Constant, ...]  # empty: PAGOS has no value for this gas
 
     @property
-    def sources(self) -> dict[str, list[str]]:
+    def sources(self) -> dict[str, list[str | None]]:
         """The sources of the gas's data, by property, in the order of the methods or
         values. Properties without data are left out."""
         properties = {
@@ -102,4 +105,10 @@ def read_gas(info: dict) -> Gas:
     )
 
 
-GASES = {name: read_gas(info) for name, info in gases_info.items()}
+class GasDict(dict):
+    # {name of the gas: Gas}, with a clear error for a gas that is not in it
+    def __missing__(self, gas):
+        raise UnknownGasError(gas, self)
+
+
+GASES = GasDict({name: read_gas(info) for name, info in gases_info.items()})

@@ -15,14 +15,14 @@ import pint
 from pint.facets.numpy.numpy_func import HANDLED_FUNCTIONS, HANDLED_UFUNCS
 from pint.util import UnitsContainer
 
-from pagos.exceptions import PAGOSUnitError
+from pagos.exceptions import PAGOSUnitError, UnknownGasError
 from pagos.numpy_rules import (
     FUNCTION_OUTPUT_RULES,
     OUTPUT_OPERATIONS,
     get_numpy_output_units,
     get_numpy_rule,
 )
-from pagos.units import pQ, ureg
+from pagos.units import gas_names, pQ, ureg
 
 
 def is_unit_aware(obj) -> bool:
@@ -118,7 +118,11 @@ def specialise_units(units, gas: str | None):
         return units
     if isinstance(units, list):
         return [specialise_units(u, gas) for u in units]
-    return ureg.Quantity.change_generic_units_to_specific(units, gas)
+    specific_units = ureg.Quantity.change_generic_units_to_specific(units, gas)
+    # (a user may have defined the units of another gas in ureg, without add_gas)
+    if specific_units != units and f"mole_{gas}" not in ureg:
+        raise UnknownGasError(gas, gas_names)
+    return specific_units
 
 
 def lookup_result_to_magnitudes(value, units: pint.Unit | list, gas: str | None):

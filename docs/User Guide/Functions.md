@@ -116,7 +116,89 @@ The ice fractionation coefficient is a single number, so it has a `value` instea
 'Loose et al. 2023'
 ```
 
-`GASES` is only for looking things up: its gases cannot be changed, and functions take the name of the gas (`"Ar"`), not the object.
+`GASES` is only for looking things up: its gases cannot be changed (but you can [add a gas](#adding-a-gas)), and functions take the name of the gas (`"Ar"`), not the object.
+
+### Adding a gas
+You can add a gas that PAGOS does not have with `add_gas`. If its solubility and Schmidt number are calculated with one of the [equations](#equations) below, you only need the coefficients (for other equations, see [Adding a gas with your own equation](#adding-a-gas-with-your-own-equation)). For example, for N<sub>2</sub>O:
+```py
+>>> from pagos import CalcMethod, add_gas
+>>> N2O = add_gas(
+...     name="N2O",
+...     molar_mass=44.013,     # g/mol
+...     abundance=335e-9,      # mol/mol
+...     molar_volume=22252,    # ccSTP/mol
+...     solubility=[
+...         CalcMethod(
+...             form="vantHoffQuad_SLin",
+...             coeffs={
+...                 "a1": -168.2459, "a2": 226.0894, "a3": 93.2817, "a4": -1.48693,
+...                 "b1": -0.060361, "b2": 0.033765, "b3": -0.0051862,
+...             },
+...             source="Weiss & Price 1980",
+...         )
+...     ],
+...     schmidt=[
+...         CalcMethod(
+...             form="cubic_T",
+...             coeffs={"A": 2055.6, "B": 137.11, "C": 4.3173, "D": 0.054350},
+...             source="Wanninkhof 1992",
+...         )
+...     ],
+... )
+```
+N<sub>2</sub>O now works like any other gas, in units, functions and models:
+```py
+>>> from pagos.gas import calc_Ceq
+>>> print(f"{calc_Ceq('N2O', 10, 35, 1).to('nmol_N2O/kg'):.2f}")
+10.61 nanomole_N2O / kilogram
+```
+
+- **Units of the coefficients**: give plain numbers in the units of the equation. The solubility must be **per kg** of water. Papers often have a second set of coefficients per litre, which would give results that are wrong by up to about 3%, without an error.
+- **Molar volume**: if you leave out `molar_volume`, PAGOS uses that of an ideal gas, 22414 ccSTP/mol. This only affects `ccSTP` units and `molvol`, but there it can be off by more than 1% (1.5% for SF<sub>6</sub>, 0.7% for CO<sub>2</sub>).
+- **Every script needs its own `add_gas`**: the gas is gone when Python stops.
+- **Data cannot be changed later**: to correct a mistake, restart Python (or the notebook kernel).
+- **Optional data**: `solubility`, `schmidt` and `ice_fractionation` can be left out. Only the functions that need them then raise an error for this gas. Ice fractionation is given as e.g. `[Constant(0.5, "my source")]`, with `from pagos import Constant`.
+
+### Adding a gas with your own equation
+If the solubility or the Schmidt number is calculated with an equation that PAGOS does not have, write it as a function and give that to `add_gas` instead of a `CalcMethod`. For example, for O<sub>2</sub>, the solubility of Garcia & Gordon 1992 is a new equation, but the Schmidt number uses `eyring`:
+```py
+>>> import numpy as np
+>>> from pagos import CalcMethod, add_gas, pQ
+>>> from pagos.core import unit_aware
+>>> @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
+... def garcia_gordon(gas, T, S):
+...     """Garcia & Gordon 1992"""
+...     t = T - pQ(0, "degC")
+...     Ts = np.log((pQ(298.15, "delta_degC") - t) / T.to("K"))
+...     s = S / pQ(1, "permille")
+...     lnC = (
+...         5.80871 + 3.20291 * Ts + 4.17887 * Ts**2 + 5.10006 * Ts**3
+...         - 9.86643e-2 * Ts**4 + 3.80369 * Ts**5
+...         + s * (-7.01577e-3 - 7.70028e-3 * Ts - 1.13864e-2 * Ts**2 - 9.51519e-3 * Ts**3)
+...         - 2.75915e-7 * s**2
+...     )
+...     return np.exp(lnC) * pQ(1e-6, "mol_O2/kg")
+>>> O2 = add_gas(
+...     name="O2",
+...     molar_mass=31.998,
+...     abundance=0.2095,
+...     solubility=[garcia_gordon],
+...     schmidt=[CalcMethod("eyring", {"A": 0.04286, "Ea": 18.70}, "Ferrell & Himmelblau 1967")],
+... )
+>>> print(f"{calc_Ceq('O2', 10, 35, 1).to('umol_O2/kg'):.2f}")
+274.61 micromole_O2 / kilogram
+```
+
+- **The function** must take the gas, the temperature and the salinity, in that order, and the first must be called `gas`. It also needs the `@unit_aware` line, which gives the units of the temperature, the salinity and the result (see [Unit-aware functions](#unit-aware-functions)). Write the units of the result with the general `mol_g`. Inside the function, use those of the gas, e.g. `mol_O2`.
+- **Solubility**: the function returns $C^\ast$, the concentration in equilibrium with 1 atm of moist air, per kg of water. PAGOS corrects for other pressures.
+- **Schmidt number**: the function returns a `"dimensionless"` number.
+- **Source**: PAGOS stores the docstring of the function as the source, e.g. in `O2.sources`. Without a docstring, the source is `None`.
+- **Derivatives**: `calc_dCeq_dT`, `calc_dCeq_dS` and the `qs_dwarf` model need the derivatives of $C^\ast$. PAGOS calculates them numerically. To use analytic derivatives instead, write them as functions of `gas, T, S` too, in `mol_g/kg/K` and `mol_g/kg/permille`, and give `add_gas` a `SolubilityForm` (`from pagos import SolubilityForm`). You can leave out either of the two:
+    ```py
+    solubility=[SolubilityForm(garcia_gordon, dCstar_dT=my_dT, dCstar_dS=my_dS)]
+    ```
+    PAGOS does not check that they match your equation.
+- **Monte Carlo**: `mc()` does not work inside these functions, and `add_gas` raises an error if you use it there. Use it in your model instead.
 
 ### Equations
 In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`.
@@ -146,7 +228,7 @@ For the Schmidt number $\mathrm{Sc}$:
     $$\mathrm{Sc} = f\,(A - Bt + Ct^2 - Dt^3)$$
 
 !!! note "The `ab` argument"
-    Only `vantHoffQuad_SLin` depends on the atmospheric abundance. For gases that use another equation, `ab` is ignored, with a warning.
+    Only `vantHoffQuad_SLin` depends on the atmospheric abundance. For gases that use another equation, including your own, `ab` is ignored, with a warning.
 
 ## Unit-aware functions
 All the calculation functions listed above are examples of `unit_aware` functions. The base calculations are written using regular Python syntax and then decorated using the `@unit_aware` decorator. For example, see `calc_dens`'s source code. The actual equation from the literature (Gill 1982) that this function emulates is
