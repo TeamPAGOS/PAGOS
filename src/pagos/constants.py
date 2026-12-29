@@ -99,18 +99,6 @@ WANNINKHOF_92_SALTFACTOR_COEFFS = {
 # salinity in the salt correction of the Eyring diffusivity (see gas.py)
 EYRING_36_HAMME_SALT_CORRECTION = pQ(35.5, "permille")
 
-# coefficients from Weiss and Kyser 1978 solubility formula for Kr
-Kr_WEISSKYSER_78_COEFFS = {
-    "Kr": {
-        "A1": -57.2596,
-        "A2": 87.4242,
-        "A3": 22.9332,
-        "B1": -0.008723,
-        "B2": -0.002793,
-        "B3": 0.0012398,
-    }
-}
-
 # ice fractionation coefficient for salt, assumed according to Loose 2016 (those of the
 # gases are in gases.json)
 # TODO update this after review of the literature
