@@ -4,61 +4,288 @@
             "name": "He",
             "abn [mol_g/mol]": 5.24e-6,
             "vmol [ccSTP_g/mol_g]":22425.8703182828,
-            "mmol [g_g/mol_g]": 4.002602
+            "mmol [g_g/mol_g]": 4.002602,
+            "solubility": [
+                {
+                    "form": "vantHoffLin_SQuad",
+                    "coeffs": {
+                        "A0": -178.1424, "AR": 217.5991, "AL": 140.7506, "A1": -23.01954,
+                        "B0": -0.038129, "B1": 0.01919, "B2": -0.0026898, "C0": -2.55157e-06
+                    },
+                    "source": "Jenkins et al. 2019"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.00818, "Ea": 11.7},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 377.09, "B": 19.154, "C": 0.50137, "D": 0.005669},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 1.33, "source": "Loose et al. 2023"}
         },
         "Ne":{
             "name": "Ne",
             "abn [mol_g/mol]": 18.18e-6,
             "vmol [ccSTP_g/mol_g]": 22425.8703182828,
-            "mmol [g_g/mol_g]": 20.1797
+            "mmol [g_g/mol_g]": 20.1797,
+            "solubility": [
+                {
+                    "form": "vantHoffLin_SQuad",
+                    "coeffs": {
+                        "A0": -274.1329, "AR": 352.6201, "AL": 226.9676, "A1": -37.13393,
+                        "B0": -0.06386, "B1": 0.035326, "B2": -0.0053258, "C0": 1.28233e-05
+                    },
+                    "source": "Jenkins et al. 2019"
+                },
+                {
+                    "form": "scaledCubic_SLin",
+                    "coeffs": {
+                        "A0": -4.72619527898, "A1": 1.29108, "A2": 2.12504, "A3": 0,
+                        "B0": -0.00594737, "B1": -0.00513896, "B2": 0
+                    },
+                    "source": "Hamme & Emerson 2004",
+                    "note": "ln(1000) subtracted from A0, as the source gives Ne in nmol/kg"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.01608, "Ea": 14.84},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 764.0, "B": 42.234, "C": 1.1581, "D": 0.013405},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0.83, "source": "Loose et al. 2023"}
         },
         "Ar": {
             "name": "Ar",
             "abn [mol_g/mol]": 0.934e-2,
             "vmol [ccSTP_g/mol_g]": 22392.5703182828,
-            "mmol [g_g/mol_g]": 39.948
+            "mmol [g_g/mol_g]": 39.948,
+            "solubility": [
+                {
+                    "form": "vantHoffLin_SQuad",
+                    "coeffs": {
+                        "A0": -227.4607, "AR": 305.4347, "AL": 180.5278, "A1": -27.9945,
+                        "B0": -0.066942, "B1": 0.037201, "B2": -0.0056364, "C0": -5.30325e-06
+                    },
+                    "source": "Jenkins et al. 2019"
+                },
+                {
+                    "form": "scaledCubic_SLin",
+                    "coeffs": {
+                        "A0": 2.7915, "A1": 3.17609, "A2": 4.13116, "A3": 4.90379,
+                        "B0": -0.00696233, "B1": -0.0076667, "B2": -0.0116888
+                    },
+                    "source": "Hamme & Emerson 2004"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.02227, "Ea": 16.68},
+                    "source": "Jähne et al. 1987",
+                    "note": "interpolated from He, Ne, Kr and Xe (D against 1/√molar mass), as in R. Hamme's gas_diffusion.m"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 1759.7, "B": 117.37, "C": 3.6959, "D": 0.046527},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0.49, "source": "Loose et al. 2023"}
         },
         "Kr": {
             "name": "Kr",
             "abn [mol_g/mol]": 1.14e-6,
             "vmol [ccSTP_g/mol_g]": 22352.8703182828,
-            "mmol [g_g/mol_g]": 83.798
+            "mmol [g_g/mol_g]": 83.798,
+            "solubility": [
+                {
+                    "form": "vantHoffLin_SQuad",
+                    "coeffs": {
+                        "A0": -122.4694, "AR": 153.5654, "AL": 70.1969, "A1": -8.52524,
+                        "B0": -0.049522, "B1": 0.024434, "B2": -0.0033968, "C0": 4.19208e-06
+                    },
+                    "source": "Jenkins et al. 2019"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.06393, "Ea": 20.2},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 2032.7, "B": 127.55, "C": 3.7621, "D": 0.045236},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0.4, "source": "Loose et al. 2023"}
         },
         "Xe": {
             "name": "Xe",
             "abn [mol_g/mol]": 0.087e-6,
             "vmol [ccSTP_g/mol_g]": 22256.9703182828,
-            "mmol [g_g/mol_g]": 131.293
+            "mmol [g_g/mol_g]": 131.293,
+            "solubility": [
+                {
+                    "form": "vantHoffLin_SQuad",
+                    "coeffs": {
+                        "A0": -224.51, "AR": 292.8234, "AL": 157.6127, "A1": -22.66895,
+                        "B0": -0.084915, "B1": 0.047996, "B2": -0.0073595, "C0": 6.69292e-06
+                    },
+                    "source": "Jenkins et al. 2019"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.09007, "Ea": 21.61},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 2589.7, "B": 153.39, "C": 3.957, "D": 0.039801},
+                    "source": "Jähne et al. 1987",
+                    "note": "cubic fitted to Sc from the eyring coefficients, 5–35 °C; form of Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0.5, "source": "Loose et al. 2023"}
         },
         "CFC11": {
             "name": "CFC11",
             "abn [mol_g/mol]": 218e-12,
             "vmol [ccSTP_g/mol_g]": 23807,
-            "mmol [g_g/mol_g]": 137.37
+            "mmol [g_g/mol_g]": 137.37,
+            "solubility": [
+                {
+                    "form": "vantHoffQuad_SLin",
+                    "coeffs": {
+                        "a1": -232.0411, "a2": 322.5546, "a3": 120.4956, "a4": -1.39165,
+                        "b1": -0.146531, "b2": 0.093621, "b3": -0.0160693
+                    },
+                    "source": "Warner & Weiss 1985"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 3723.7, "B": 248.37, "C": 7.8208, "D": 0.098455},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0, "source": "assumed"}
         },
         "CFC12": {
             "name": "CFC12",
             "abn [mol_g/mol]": 488e-12,
             "vmol [ccSTP_g/mol_g]": 21844,
-            "mmol [g_g/mol_g]": 120.91
+            "mmol [g_g/mol_g]": 120.91,
+            "solubility": [
+                {
+                    "form": "vantHoffQuad_SLin",
+                    "coeffs": {
+                        "a1": -220.212, "a2": 301.8695, "a3": 114.8533, "a4": -1.39165,
+                        "b1": -0.147718, "b2": 0.093175, "b3": -0.015734
+                    },
+                    "source": "Warner & Weiss 1985"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 3422.7, "B": 228.3, "C": 7.1886, "D": 0.090496},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0, "source": "assumed"}
         },
         "SF6": {
             "name": "SF6",
             "abn [mol_g/mol]": 11.5e-12,
             "vmol [ccSTP_g/mol_g]": 22075.5738997,
-            "mmol [g_g/mol_g]": 146.06
+            "mmol [g_g/mol_g]": 146.06,
+            "solubility": [
+                {
+                    "form": "vantHoffQuad_SLin",
+                    "coeffs": {
+                        "a1": -82.1639, "a2": 120.152, "a3": 30.6372, "a4": 0,
+                        "b1": 0.0293201, "b2": -0.0351974, "b3": 0.00740056
+                    },
+                    "source": "Bullister et al. 2002"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 3255.3, "B": 217.13, "C": 6.837, "D": 0.08607},
+                    "source": "Wanninkhof 1992"
+                }
+            ],
+            "ice_fractionation": {"value": 0, "source": "assumed"}
         },
         "N2": {
             "name": "N2",
             "abn [mol_g/mol]": 0.781,
             "vmol [ccSTP_g/mol_g]": 22403.8633496,
-            "mmol [g_g/mol_g]": 28.0134
+            "mmol [g_g/mol_g]": 28.0134,
+            "solubility": [
+                {
+                    "form": "scaledCubic_SLin",
+                    "coeffs": {
+                        "A0": 6.42931, "A1": 2.92704, "A2": 4.32531, "A3": 4.69149,
+                        "B0": -0.00744129, "B1": -0.00802566, "B2": -0.0146775
+                    },
+                    "source": "Hamme & Emerson 2004"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.03412, "Ea": 18.5},
+                    "source": "Ferrell & Himmelblau 1967"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 1970.7, "B": 131.45, "C": 4.139, "D": 0.052106},
+                    "source": "Wanninkhof 1992"
+                }
+            ]
         },
         "CO2": {
             "name":"CO2",
             "abn [mol_g/mol]": 4.2e-4,
             "vmol [ccSTP_g/mol_g]": 22263,
-            "mmol [g_g/mol_g]": 44.0095
+            "mmol [g_g/mol_g]": 44.0095,
+            "solubility": [
+                {
+                    "form": "vantHoffQuad_SLin",
+                    "coeffs": {
+                        "a1": -162.8301, "a2": 218.2968, "a3": 90.9241, "a4": -1.47696,
+                        "b1": 0.025695, "b2": -0.025225, "b3": 0.0049867
+                    },
+                    "source": "Weiss & Price 1980"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 1911.1, "B": 118.11, "C": 3.4527, "D": 0.04132},
+                    "source": "Wanninkhof 1992"
+                }
+            ]
         }
     }
 }

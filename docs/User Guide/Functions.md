@@ -63,13 +63,83 @@ The current available gases in PAGOS are:
 - Argon (`"Ar"`)
 - Krypton (`"Kr"`)
 - Xenon (`"Xe"`)
+- CFC-11 (`"CFC11"`)
 - CFC-12 (`"CFC12"`)
 - SF<sub>6</sub> (`"SF6"`)
-- N2 (`"N2"`)
+- N<sub>2</sub> (`"N2"`)
 - CO<sub>2</sub> (`"CO2"`)
 
 !!! note "Carbon dioxide"
     CO<sub>2</sub> reacts with water, so its concentrations in PAGOS are of dissolved CO<sub>2</sub> (CO<sub>2</sub>(aq) + H<sub>2</sub>CO<sub>3</sub>), not of total dissolved inorganic carbon (DIC).
+
+!!! note "Ice fractionation"
+    PAGOS has no ice fractionation coefficient for N<sub>2</sub> and CO<sub>2</sub>, so the models with ice (`taylor_swif`, `taylor_swift`, `dwarf` and `qs_dwarf`) raise a `NotImplementedError` for these gases.
+
+## Gas data and sources
+The data PAGOS has for each gas, and where they come from, are in `GASES`:
+```py
+>>> from pagos import GASES
+>>> list(GASES)
+['He', 'Ne', 'Ar', 'Kr', 'Xe', 'CFC11', 'CFC12', 'SF6', 'N2', 'CO2']
+>>> Ar = GASES["Ar"]
+>>> print(Ar.molar_mass)
+39.948 gram_Ar / mole_Ar
+>>> Ar.sources
+{'solubility': ['Jenkins et al. 2019', 'Hamme & Emerson 2004'], 'schmidt': ['Jähne et al. 1987', 'Wanninkhof 1992'], 'ice_fractionation': ['Loose et al. 2023']}
+```
+
+Each gas has the following attributes:
+
+| Attribute | Contains |
+|-----------|----------|
+| `name` | Name of the gas, as passed to the functions above |
+| `molar_mass`, `molar_volume`, `abundance` | Same as `molmass`, `molvol` and `abn` |
+| `solubility` | Methods for calculating $C^\ast$ |
+| `schmidt` | Methods for calculating $\mathrm{Sc}$ |
+| `ice_fractionation`, `ice_fractionation_source` | Partitioning coefficient between ice and water, and its source (`None` if PAGOS has no value) |
+| `sources` | Sources of all of the above methods and of the ice fractionation coefficient |
+
+There can be several published methods for the same property, so `solubility` and `schmidt` are sequences. **PAGOS always uses the first method**; any others are there for reference. Each method has the name of its equation (`form`), the coefficients (`coeffs`), their `source`, and sometimes a `note`:
+```py
+>>> for method in Ar.schmidt:
+...     print(method.form, "-", method.source)
+eyring - Jähne et al. 1987
+cubic_T - Wanninkhof 1992
+>>> Ar.schmidt[0].note
+"interpolated from He, Ne, Kr and Xe (D against 1/√molar mass), as in R. Hamme's gas_diffusion.m"
+```
+
+`GASES` is only for looking things up: its gases cannot be changed, and functions take the name of the gas (`"Ar"`), not the object.
+
+### Equations
+In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`.
+
+For the solubility $C^\ast$:
+
+- `vantHoffLin_SQuad` (used for He, Ne, Ar, Kr, Xe):
+
+    $$C^\ast = \exp\left[A_0 + \frac{A_R}{\tau} + A_L\ln\tau + A_1\tau + S(B_0 + B_1\tau + B_2\tau^2) + C_0S^2\right]$$
+
+- `vantHoffQuad_SLin` (used for CFC-11, CFC-12, SF<sub>6</sub>, CO<sub>2</sub>), where $z$ is the atmospheric abundance of the gas:
+
+    $$C^\ast = z\exp\left[a_1 + \frac{a_2}{\tau} + a_3\ln\tau + a_4\tau^2 + S(b_1 + b_2\tau + b_3\tau^2)\right]$$
+
+- `scaledCubic_SLin` (used for N<sub>2</sub>), where $T_s = \ln\left[(298.15 - t)/T\right]$:
+
+    $$C^\ast = 10^{-6}\exp\left[A_0 + A_1T_s + A_2T_s^2 + A_3T_s^3 + S(B_0 + B_1T_s + B_2T_s^2)\right]$$
+
+For the Schmidt number $\mathrm{Sc}$:
+
+- `eyring` (used for He, Ne, Ar, Kr, Xe, N<sub>2</sub>), where $\nu$ is the kinematic viscosity of the water and $R$ is the molar gas constant:
+
+    $$\mathrm{Sc} = \frac{\nu}{D},\quad D = A\exp\left(-\frac{E_a}{RT}\right)\left(1 - 0.049\frac{S}{35.5}\right)$$
+
+- `cubic_T` (used for CFC-11, CFC-12, SF<sub>6</sub>, CO<sub>2</sub>), where $f$ is 1 up to $S = 5$ ‰, and the seawater correction of Wanninkhof 1992 above that:
+
+    $$\mathrm{Sc} = f\,(A - Bt + Ct^2 - Dt^3)$$
+
+!!! note "The `ab` argument"
+    Only `vantHoffQuad_SLin` depends on the atmospheric abundance. For gases that use another equation, `ab` is ignored, with a warning.
 
 ## Unit-aware functions
 All the calculation functions listed above are examples of `unit_aware` functions. The base calculations are written using regular Python syntax and then decorated using the `@unit_aware` decorator. For example, see `calc_dens`'s source code. The actual equation from the literature (Gill 1982) that this function emulates is
@@ -162,10 +232,10 @@ True
 ```
 
 ## `unit_lookup`s
-The getters mentioned previously are also unit-aware, but have a slightly different decorator. They do not involve arithmetic and only look up values from internal tables in PAGOS. They are decorated thus:
+The getters mentioned previously are also unit-aware, but have a slightly different decorator. They do not involve arithmetic and only look up values that are stored in PAGOS. They are decorated thus:
 ```py
 @unit_lookup("mol_g/mol")
 def abn(gas: str):
-    return ABUNDANCES[gas]
+    return GASES[gas].abundance
 ```
-(here, `ABUNDANCES` is one of these internal tables). There is now no `default_units_in` argument, as a lookup cannot be dependent on units. In this case, it is only dependent on the `gas` (string) argument. The only units of importance are the `units_out`. It may seem redundant to do this, as the entries of `ABUNDANCES` all have the same units (up to the gas suffix, so `mol_He/mol`, `mol_Ne/mol`, etc.). The reason is that we must _mark_ getter functions so that they can be parsed for fast calculations. This is explained in [the next section](Fast%20Calculations.md#necessity-of-unit_lookup).
+(see [above](#gas-data-and-sources) for `GASES`). There is now no `default_units_in` argument, as a lookup cannot be dependent on units. In this case, it is only dependent on the `gas` (string) argument. The only units of importance are the `units_out`. It may seem redundant to do this, as the abundances all have the same units (up to the gas suffix, so `mol_He/mol`, `mol_Ne/mol`, etc.). The reason is that we must _mark_ getter functions so that they can be parsed for fast calculations. This is explained in [the next section](Fast%20Calculations.md#necessity-of-unit_lookup).
