@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import ast
+import warnings
+from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 
@@ -118,6 +121,12 @@ def get_scaledCubic_SLin_coeffs(gas: str):
     return [pQ(coeffs[c], units) for c, units in SCALEDCUBIC_SLIN_UNITS.items()]
 
 
+def warn_if_ab_given(ab, function_name: str):
+    # for the solubility forms that do not use the abundance
+    if not isinstance(ab, str):
+        warnings.warn(f"ab argument is not implemented for {function_name}, ignoring")
+
+
 @unit_lookup("dimensionless")
 def get_ice_frac_coeff(gas: str):
     return ICE_FRACTIONATION_COEFFS[gas]
@@ -170,8 +179,11 @@ def calc_Sc(gas: str, T: float, S: float) -> float:
     raise NotImplementedError(f"Sc calculation not implemented for {gas}")
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
-def __calc_Cstar_vantHoffLin_SQuad(gas, T: float, S: float) -> float:
+@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
+def __calc_Cstar_vantHoffLin_SQuad(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
+    warn_if_ab_given(ab, "__calc_Cstar_vantHoffLin_SQuad")
     T_K = T.to("K")
     T_N = T_K / K100
     A0, AR, AL, A1, B0, B1, B2, C0 = get_vantHoffLin_SQuad_coeffs(gas)
@@ -187,8 +199,13 @@ def __calc_Cstar_vantHoffLin_SQuad(gas, T: float, S: float) -> float:
     return Cstar
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
-def __calc_dCstar_dT_vantHoffLin_SQuad(gas, T: float, S: float) -> float:
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def __calc_dCstar_dT_vantHoffLin_SQuad(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
+    warn_if_ab_given(ab, "__calc_dCstar_dT_vantHoffLin_SQuad")
     T_K = T.to("K")
     T_N = T_K / K100
     Cstar = __calc_Cstar_vantHoffLin_SQuad(gas, T, S)
@@ -197,8 +214,13 @@ def __calc_dCstar_dT_vantHoffLin_SQuad(gas, T: float, S: float) -> float:
     return 1 / K100 * Cstar * dexp_dTN
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
-def __calc_dCstar_dS_vantHoffLin_SQuad(gas, T: float, S: float) -> float:
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/permille"
+)
+def __calc_dCstar_dS_vantHoffLin_SQuad(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
+    warn_if_ab_given(ab, "__calc_dCstar_dS_vantHoffLin_SQuad")
     T_K = T.to("K")
     T_N = T_K / K100
     Cstar = __calc_Cstar_vantHoffLin_SQuad(gas, T, S)
@@ -265,8 +287,11 @@ def __calc_dCstar_dS_vantHoffQuad_SLin(
     return Cstar * dexp_dS
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg")
-def __calc_Cstar_scaledCubic_SLin(gas, T: float, S: float) -> float:
+@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
+def __calc_Cstar_scaledCubic_SLin(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
+    warn_if_ab_given(ab, "__calc_Cstar_scaledCubic_SLin")
     T_K = T.to("K")
     A0, A1, A2, A3, B0, B1, B2 = get_scaledCubic_SLin_coeffs(gas)  # PSS salinity
     # T_s, temperature expression used in the calculation of C*
@@ -284,8 +309,13 @@ def __calc_Cstar_scaledCubic_SLin(gas, T: float, S: float) -> float:
     return Cstar
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
-def __calc_dCstar_dT_scaledCubic_SLin(gas, T: float, S: float) -> float:
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
+)
+def __calc_dCstar_dT_scaledCubic_SLin(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
+    warn_if_ab_given(ab, "__calc_dCstar_dT_scaledCubic_SLin")
     T_K = T.to("K")
     T_s = np.log((pQ(298.15, "degC") - T) / T_K)
     Cstar = __calc_Cstar_scaledCubic_SLin(gas, T, S)
@@ -296,8 +326,13 @@ def __calc_dCstar_dT_scaledCubic_SLin(gas, T: float, S: float) -> float:
     return Cstar * dexp_dTs * dTs_dT
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
-def __calc_dCstar_dS_scaledCubic_SLin(gas, T: float, S: float) -> float:
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/permille"
+)
+def __calc_dCstar_dS_scaledCubic_SLin(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
+    warn_if_ab_given(ab, "__calc_dCstar_dS_scaledCubic_SLin")
     T_K = T.to("K")
     T_s = np.log((pQ(298.15, "degC") - T) / T_K)
     Cstar = __calc_Cstar_scaledCubic_SLin(gas, T, S)
@@ -306,44 +341,67 @@ def __calc_dCstar_dS_scaledCubic_SLin(gas, T: float, S: float) -> float:
     return Cstar * dexp_dS
 
 
+@dataclass
+class SolubilityForm:
+    # the functions (gas, T, S, ab) of one solubility form
+    Cstar: Callable
+    dCstar_dT: Callable
+    dCstar_dS: Callable
+
+
+# the solubility forms, by the names used in gases.json
+SOLUBILITY_FORMS = {
+    "vantHoffLin_SQuad": SolubilityForm(
+        __calc_Cstar_vantHoffLin_SQuad,
+        __calc_dCstar_dT_vantHoffLin_SQuad,
+        __calc_dCstar_dS_vantHoffLin_SQuad,
+    ),
+    "vantHoffQuad_SLin": SolubilityForm(
+        __calc_Cstar_vantHoffQuad_SLin,
+        __calc_dCstar_dT_vantHoffQuad_SLin,
+        __calc_dCstar_dS_vantHoffQuad_SLin,
+    ),
+    "scaledCubic_SLin": SolubilityForm(
+        __calc_Cstar_scaledCubic_SLin,
+        __calc_dCstar_dT_scaledCubic_SLin,
+        __calc_dCstar_dS_scaledCubic_SLin,
+    ),
+}
+
+
+class SolubilityByGas(dict):
+    # a dictionary with a clear error for a gas that is not in it
+    def __missing__(self, gas):
+        raise NotImplementedError(f"Solubility calculation not implemented for {gas}")
+
+
+# the solubility form each gas uses: the first one listed for it in gases.json
+SOLUBILITY = SolubilityByGas(
+    {
+        gas: SOLUBILITY_FORMS[info["solubility"][0]["form"]]
+        for gas, info in gases_info.items()
+        if info.get("solubility")
+    }
+)
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
 def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
-    match gas:
-        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
-            return __calc_Cstar_vantHoffLin_SQuad(gas, T, S)
-        case "CFC11" | "CFC12" | "CO2" | "SF6":
-            return __calc_Cstar_vantHoffQuad_SLin(gas, T, S, ab)
-        case "N2":
-            return __calc_Cstar_scaledCubic_SLin(gas, T, S)
-    raise NotImplementedError(f"C* calculation not implemented for {gas}")
+    return SOLUBILITY[gas].Cstar(gas, T, S, ab)
 
 
 @unit_aware(
     {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
 )
 def calc_dCstar_dT(gas: str, T: float, S: float, ab: float | str = "default"):
-    match gas:
-        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
-            return __calc_dCstar_dT_vantHoffLin_SQuad(gas, T, S)
-        case "CFC11" | "CFC12" | "CO2" | "SF6":
-            return __calc_dCstar_dT_vantHoffQuad_SLin(gas, T, S, ab)
-        case "N2":
-            return __calc_dCstar_dT_scaledCubic_SLin(gas, T, S)
-    raise NotImplementedError(f"dC*/dT calculation not implemented for {gas}")
+    return SOLUBILITY[gas].dCstar_dT(gas, T, S, ab)
 
 
 @unit_aware(
     {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/permille"
 )
 def calc_dCstar_dS(gas: str, T: float, S: float, ab: float | str = "default"):
-    match gas:
-        case "He" | "Ne" | "Ar" | "Kr" | "Xe":
-            return __calc_dCstar_dS_vantHoffLin_SQuad(gas, T, S)
-        case "CFC11" | "CFC12" | "CO2" | "SF6":
-            return __calc_dCstar_dS_vantHoffQuad_SLin(gas, T, S, ab)
-        case "N2":
-            return __calc_dCstar_dS_scaledCubic_SLin(gas, T, S)
-    raise NotImplementedError(f"dC*/dS calculation not implemented for {gas}")
+    return SOLUBILITY[gas].dCstar_dS(gas, T, S, ab)
 
 
 @unit_aware(
