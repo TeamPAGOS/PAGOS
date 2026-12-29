@@ -78,6 +78,17 @@ def define_gas_units(
         molar_mass (float): in g/mol
         molar_volume (float): in ccSTP/mol
     """
+    if name in gas_names:
+        # Pint cannot change units properly: some conversions keep the old values
+        if (molar_mass, molar_volume) != (
+            _MOLAR_MASSES_G_G_PER_MOL_G[name],
+            _MOLAR_VOLUMES_CCSTP_G_PER_MOL_G[name],
+        ):
+            raise ValueError(
+                f"the units of {name} are already defined with another molar mass or "
+                "molar volume. Restart Python to change them."
+            )
+        return
     # The reference units are moles of the gas
     ureg.define(f"mole_{name} = [amount_{name}] = mol_{name}")
     ureg.define(

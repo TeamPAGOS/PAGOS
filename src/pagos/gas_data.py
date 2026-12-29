@@ -18,9 +18,11 @@ from pagos.units import PAGOSQuantity, pQ
 class CalcMethod:
     """One published way to calculate a property (e.g. the Schmidt number) of a gas."""
 
-    form: str  # name of the equation, see SOLUBILITY_FORMS and SCHMIDT_FORMS in gas.py
+    # name of the equation, see SOLUBILITY_FORMS and SCHMIDT_FORMS in gas.py, or of the
+    # user's function given to add_gas (which has no coeffs, and maybe no source)
+    form: str
     coeffs: Mapping[str, float]  # plain numbers: their units belong to the form
-    source: str  # where the coefficients come from
+    source: str | None  # where the coefficients come from
     note: str | None = None
 
 
@@ -47,7 +49,7 @@ class Gas:
     ice_fractionation: tuple[Constant, ...]  # empty: PAGOS has no value for this gas
 
     @property
-    def sources(self) -> dict[str, list[str]]:
+    def sources(self) -> dict[str, list[str | None]]:
         """The sources of the gas's data, by property, in the order of the methods or
         values. Properties without data are left out."""
         properties = {
