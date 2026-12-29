@@ -2,41 +2,39 @@ from __future__ import annotations
 
 import ast
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
 
 from pagos.constants import (
-    ABUNDANCES,
     EYRING_36_HAMME_SALT_CORRECTION,
     ICE_FRACTIONATION_SALT,
     K100,
     MGC,
-    MOLAR_MASSES,
-    MOLAR_VOLUMES,
     PAT,
     WANNINKHOF_92_SALTFACTOR_COEFFS,
-    gases_info,
 )
 from pagos.core import unit_aware, unit_lookup
+from pagos.gas_data import GASES
 from pagos.units import PAGOSQuantity, pQ
 from pagos.water import calc_kinvisc, calc_vappres, calc_vappres_Tderiv
 
 
 @unit_lookup("mol_g/mol")
 def abn(gas: str):
-    return ABUNDANCES[gas]
+    return GASES[gas].abundance
 
 
 @unit_lookup("g_g/mol_g")
 def molmass(gas: str):
-    return MOLAR_MASSES[gas]
+    return GASES[gas].molar_mass
 
 
 @unit_lookup("ccSTP_g/mol_g")
 def molvol(gas: str):
-    return MOLAR_VOLUMES[gas]
+    return GASES[gas].molar_volume
 
 
 # Accessors for the coefficient tables. The rewritten functions below must read
@@ -46,12 +44,12 @@ def get_W92_saltfactor_coeffs():
     return [WANNINKHOF_92_SALTFACTOR_COEFFS[c] for c in ["f0", "f1", "f2", "f3"]]
 
 
-def find_coeffs(gas: str, prop: str, form: str) -> dict:
+def find_coeffs(gas: str, prop: str, form: str) -> Mapping[str, float]:
     # coefficients of a gas for one form of a property ("solubility" or "schmidt"), as
-    # plain numbers from gases.json
-    for method in gases_info[gas][prop]:
-        if method["form"] == form:
-            return method["coeffs"]
+    # plain numbers
+    for method in getattr(GASES[gas], prop):
+        if method.form == form:
+            return method.coeffs
     raise NotImplementedError(f"No {form} {prop} coefficients for {gas}")
 
 
@@ -60,9 +58,10 @@ class FormByGas(dict):
     # "schmidt"). A gas uses the first form listed for it in gases.json.
     def __init__(self, prop: str, forms: dict):
         self.prop = prop
-        for gas, info in gases_info.items():
-            if info.get(prop):
-                self[gas] = forms[info[prop][0]["form"]]
+        for name, gas in GASES.items():
+            methods = getattr(gas, prop)
+            if methods:
+                self[name] = forms[methods[0].form]
 
     # a clear error for a gas that is not in the dictionary
     def __missing__(self, gas):
@@ -156,9 +155,9 @@ def get_ice_frac_coeff(gas: str):
     # TODO update the values in gases.json after review of the literature
     if gas == "S":  # salt
         return ICE_FRACTIONATION_SALT
-    if "ice_fractionation" not in gases_info.get(gas, {}):
+    if gas not in GASES or GASES[gas].ice_fractionation is None:
         raise NotImplementedError(f"No ice fractionation coefficient for {gas}")
-    return gases_info[gas]["ice_fractionation"]["value"]
+    return GASES[gas].ice_fractionation
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
@@ -269,7 +268,7 @@ def __calc_Cstar_vantHoffQuad_SLin(
     # TODO adopt for absolute salinity??
     # abundance
     if ab == "default":
-        ab = ABUNDANCES[gas]
+        ab = GASES[gas].abundance
     # C* = F * abundance, with F as in Weiss and Price 1980 (CO2), Warner and Weiss 1985
     # (CFCs) and Bullister et al. 2002 (SF6, which has no a4 term: a4 = 0)
     # (F in mol/kg (per atm of moist air: water vapour and fugacity corrections included),
