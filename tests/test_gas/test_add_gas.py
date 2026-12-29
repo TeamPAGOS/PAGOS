@@ -182,22 +182,23 @@ def test_mistakes_add_nothing(wrong, error, match):
     assert list(GASES) == before
 
 
-def ua_unknown():
-    return builtin_models.ua("Argon", 10, 0, 1, 1e-4)
-
-
+# "CFC-12" and "SF 6" cannot be part of the name of a unit
+@pytest.mark.parametrize("name", ["Argon", "CFC-12", "SF 6"])
 @pytest.mark.parametrize(
     "call",
     [
-        lambda: gas.calc_Ceq("Argon", 10, 35, 1),
-        lambda: gas.calc_Cstar("Argon", 10, 35),
-        lambda: gas.calc_Sc("Argon", 10, 35),
-        lambda: gas.abn("Argon"),
-        lambda: gas.get_ice_frac_coeff("Argon"),
-        lambda: GASES["Argon"],
-        ua_unknown,
+        lambda name: gas.calc_Ceq(name, 10, 35, 1),
+        lambda name: gas.calc_Ceq.fast(name, 10.0, 35.0, 1.0),
+        lambda name: gas.calc_Cstar(name, 10, 35),
+        lambda name: gas.calc_Sc(name, 10, 35),
+        lambda name: gas.abn(name),
+        lambda name: gas.get_ice_frac_coeff(name),
+        lambda name: GASES[name],
+        lambda name: builtin_models.ua(name, 10, 0, 1, 1e-4),
     ],
 )
-def test_unknown_gas(call):
-    with pytest.raises(UnknownGasError, match="does not know the gas 'Argon', only He"):
-        call()
+def test_unknown_gas(call, name):
+    with pytest.raises(
+        UnknownGasError, match=f"does not know the gas '{name}', only He"
+    ):
+        call(name)

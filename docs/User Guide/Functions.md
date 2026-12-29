@@ -69,6 +69,8 @@ The current available gases in PAGOS are:
 - N<sub>2</sub> (`"N2"`)
 - CO<sub>2</sub> (`"CO2"`)
 
+You can also [add your own gases](#adding-a-gas).
+
 !!! note "Carbon dioxide"
     CO<sub>2</sub> reacts with water, so its concentrations in PAGOS are of dissolved CO<sub>2</sub> (CO<sub>2</sub>(aq) + H<sub>2</sub>CO<sub>3</sub>), not of total dissolved inorganic carbon (DIC).
 
@@ -153,10 +155,10 @@ N<sub>2</sub>O now works like any other gas, in units, functions and models:
 10.61 nanomole_N2O / kilogram
 ```
 
-- **Units of the coefficients**: give plain numbers in the units of the equation. The solubility must be **per kg** of water. Papers often have a second set of coefficients per litre, which would give results that are wrong by up to about 3%, without an error.
+- **Units of the coefficients**: give plain numbers that fit the units under [Equations](#equations). PAGOS cannot tell if they are for other units. The solubility must be **per kg** of water. Papers often have a second set of coefficients per litre, which would give results that are wrong by up to about 3%, without an error.
 - **Molar volume**: if you leave out `molar_volume`, PAGOS uses that of an ideal gas, 22414 ccSTP/mol. This only affects `ccSTP` units and `molvol`, but there it can be off by more than 1% (1.5% for SF<sub>6</sub>, 0.7% for CO<sub>2</sub>).
 - **Every script needs its own `add_gas`**: the gas is gone when Python stops.
-- **Data cannot be changed later**: to correct a mistake, restart Python (or the notebook kernel).
+- **Data cannot be changed later**: running the same `add_gas` again, e.g. in a notebook cell, is fine. With other data, or a changed function, it raises an error. To correct a mistake, restart Python (or the notebook kernel).
 - **Optional data**: `solubility`, `schmidt` and `ice_fractionation` can be left out. Only the functions that need them then raise an error for this gas. Ice fractionation is given as e.g. `[Constant(0.5, "my source")]`, with `from pagos import Constant`.
 
 ### Adding a gas with your own equation
@@ -189,9 +191,10 @@ If the solubility or the Schmidt number is calculated with an equation that PAGO
 274.61 micromole_O2 / kilogram
 ```
 
-- **The function** must take the gas, the temperature and the salinity, in that order, and the first must be called `gas`. It also needs the `@unit_aware` line, which gives the units of the temperature, the salinity and the result (see [Unit-aware functions](#unit-aware-functions)). Write the units of the result with the general `mol_g`. Inside the function, use those of the gas, e.g. `mol_O2`.
+- **The function** must take the gas, the temperature and the salinity, in that order, and the first must be called `gas`. It also needs the `@unit_aware` line, which gives the units of the temperature, the salinity and the result (see [Unit-aware functions](#unit-aware-functions)). In that line, write the units of the result with the general `mol_g`: `mol_O2` does not exist until `add_gas` has run. Inside the function, use the units of the gas, e.g. `mol_O2`, or `f"mol_{gas}/kg"` if several gases share the function.
 - **Solubility**: the function returns $C^\ast$, the concentration in equilibrium with 1 atm of moist air, per kg of water. PAGOS corrects for other pressures.
 - **Schmidt number**: the function returns a `"dimensionless"` number.
+- **Check your function**: `add_gas` only checks that it runs and returns the right units, not that the numbers are sensible. Compare it with a value from the paper, as with the 274.61 µmol/kg above.
 - **Source**: PAGOS stores the docstring of the function as the source, e.g. in `O2.sources`. Without a docstring, the source is `None`.
 - **Derivatives**: `calc_dCeq_dT`, `calc_dCeq_dS` and the `qs_dwarf` model need the derivatives of $C^\ast$. PAGOS calculates them numerically. To use analytic derivatives instead, write them as functions of `gas, T, S` too, in `mol_g/kg/K` and `mol_g/kg/permille`, and give `add_gas` a `SolubilityForm` (`from pagos import SolubilityForm`). You can leave out either of the two:
     ```py
@@ -201,7 +204,7 @@ If the solubility or the Schmidt number is calculated with an equation that PAGO
 - **Monte Carlo**: `mc()` does not work inside these functions, and `add_gas` raises an error if you use it there. Use it in your model instead.
 
 ### Equations
-In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`.
+In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`. You can copy them directly from a paper that writes the equation in the same way, with $T$ in K, $t$ in °C and $S$ in ‰. Otherwise, convert them first.
 
 For the solubility $C^\ast$:
 
@@ -222,6 +225,8 @@ For the Schmidt number $\mathrm{Sc}$:
 - `eyring` (used for He, Ne, Ar, Kr, Xe, N<sub>2</sub>), where $\nu$ is the kinematic viscosity of the water and $R$ is the molar gas constant:
 
     $$\mathrm{Sc} = \frac{\nu}{D},\quad D = A\exp\left(-\frac{E_a}{RT}\right)\left(1 - 0.049\frac{S}{35.5}\right)$$
+
+    $A$ (`A`) must be in cm<sup>2</sup>/s and $E_a$ (`Ea`) in kJ/mol.
 
 - `cubic_T` (used for CFC-11, CFC-12, SF<sub>6</sub>, CO<sub>2</sub>), where $f$ is 1 up to $S = 5$ ‰, and the seawater correction of Wanninkhof 1992 above that:
 

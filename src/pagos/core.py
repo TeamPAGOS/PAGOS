@@ -118,11 +118,13 @@ def specialise_units(units, gas: str | None):
         return units
     if isinstance(units, list):
         return [specialise_units(u, gas) for u in units]
-    specific_units = ureg.Quantity.change_generic_units_to_specific(units, gas)
-    # (a user may have defined the units of another gas in ureg, without add_gas)
-    if specific_units != units and f"mole_{gas}" not in ureg:
-        raise UnknownGasError(gas, gas_names)
-    return specific_units
+    if any(name.endswith("_gas") for name, _ in units._units.unit_items()):
+        # Look for the gas's units in ureg: a user may have defined them there, without
+        # add_gas. (isidentifier: Pint would read "mole_CFC-12" as a subtraction)
+        mole = f"mole_{gas}"
+        if not (mole.isidentifier() and mole in ureg):
+            raise UnknownGasError(gas, gas_names)
+    return ureg.Quantity.change_generic_units_to_specific(units, gas)
 
 
 def lookup_result_to_magnitudes(value, units: pint.Unit | list, gas: str | None):

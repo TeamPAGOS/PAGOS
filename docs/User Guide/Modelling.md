@@ -63,7 +63,7 @@ print(ua_func('Ar', 10, 0, 1, 1e-5))
 # works with PAGOSQuantity arguments
 print(ua_func('He', pQ(10, 'degC'), pQ(0, 'g/kg'), pQ(1, 'atm'), pQ(1e-5, 'mol/kg')))
 # works with mixture of arguments
-print(ua_func('CFC-12', 10, 0, 1, pQ(0.01, 'umol/g')))
+print(ua_func('CFC12', 10, 0, 1, pQ(0.01, 'umol/g')))
 ```
 
 ### `None` vs. `"dimensionless"/""`
