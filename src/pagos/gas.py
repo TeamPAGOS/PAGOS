@@ -9,7 +9,6 @@ import numpy as np
 
 from pagos.constants import (
     ABUNDANCES,
-    EYRING_36_COEFFS,
     EYRING_36_HAMME_SALT_CORRECTION,
     ICE_FRACTIONATION_COEFFS,
     K100,
@@ -17,7 +16,6 @@ from pagos.constants import (
     MOLAR_MASSES,
     MOLAR_VOLUMES,
     PAT,
-    WANNINKHOF_92_COEFFS,
     WANNINKHOF_92_SALTFACTOR_COEFFS,
     gases_info,
 )
@@ -44,26 +42,51 @@ def molvol(gas: str):
 # Accessors for the coefficient tables. The rewritten functions below must read
 # coefficients through these, not from the tables directly.
 @unit_lookup(["", "K^-1", "K^-2", "K^-3"])
-def get_W92_coeffs(gas: str):
-    return [WANNINKHOF_92_COEFFS[gas][c] for c in ["A", "B", "C", "D"]]
-
-
-@unit_lookup(["", "K^-1", "K^-2", "K^-3"])
 def get_W92_saltfactor_coeffs():
     return [WANNINKHOF_92_SALTFACTOR_COEFFS[c] for c in ["f0", "f1", "f2", "f3"]]
 
 
-@unit_lookup(["cm^2/s", "kJ/mol"])
-def get_E36_coeffs(gas: str):
-    return [EYRING_36_COEFFS[gas][c] for c in ["A", "Ea"]]
-
-
-def find_solubility_coeffs(gas: str, form: str) -> dict:
-    # coefficients of a gas for one solubility form, as plain numbers from gases.json
-    for method in gases_info[gas]["solubility"]:
+def find_coeffs(gas: str, prop: str, form: str) -> dict:
+    # coefficients of a gas for one form of a property ("solubility" or "schmidt"), as
+    # plain numbers from gases.json
+    for method in gases_info[gas][prop]:
         if method["form"] == form:
             return method["coeffs"]
-    raise NotImplementedError(f"No {form} solubility coefficients for {gas}")
+    raise NotImplementedError(f"No {form} {prop} coefficients for {gas}")
+
+
+class FormByGas(dict):
+    # {gas: what `forms` has for the form it uses}, for one property ("solubility" or
+    # "schmidt"). A gas uses the first form listed for it in gases.json.
+    def __init__(self, prop: str, forms: dict):
+        self.prop = prop
+        for gas, info in gases_info.items():
+            if info.get(prop):
+                self[gas] = forms[info[prop][0]["form"]]
+
+    # a clear error for a gas that is not in the dictionary
+    def __missing__(self, gas):
+        raise NotImplementedError(f"No {self.prop} calculation implemented for {gas}")
+
+
+# coefficients of the eyring form, with their units (not in gases.json)
+EYRING_UNITS = {"A": "cm^2/s", "Ea": "kJ/mol"}
+
+
+@unit_lookup(list(EYRING_UNITS.values()))
+def get_eyring_coeffs(gas: str):
+    coeffs = find_coeffs(gas, "schmidt", "eyring")
+    return [pQ(coeffs[c], units) for c, units in EYRING_UNITS.items()]
+
+
+# coefficients of the cubic_T form, with their units (not in gases.json)
+CUBIC_T_UNITS = {"A": "", "B": "K^-1", "C": "K^-2", "D": "K^-3"}
+
+
+@unit_lookup(list(CUBIC_T_UNITS.values()))
+def get_cubic_T_coeffs(gas: str):
+    coeffs = find_coeffs(gas, "schmidt", "cubic_T")
+    return [pQ(coeffs[c], units) for c, units in CUBIC_T_UNITS.items()]
 
 
 # coefficients of the vantHoffLin_SQuad form, with their units (not in gases.json)
@@ -81,7 +104,7 @@ VANTHOFFLIN_SQUAD_UNITS = {
 
 @unit_lookup(list(VANTHOFFLIN_SQUAD_UNITS.values()))
 def get_vantHoffLin_SQuad_coeffs(gas: str):
-    coeffs = find_solubility_coeffs(gas, "vantHoffLin_SQuad")
+    coeffs = find_coeffs(gas, "solubility", "vantHoffLin_SQuad")
     return [pQ(coeffs[c], units) for c, units in VANTHOFFLIN_SQUAD_UNITS.items()]
 
 
@@ -99,7 +122,7 @@ VANTHOFFQUAD_SLIN_UNITS = {
 
 @unit_lookup(list(VANTHOFFQUAD_SLIN_UNITS.values()))
 def get_vantHoffQuad_SLin_coeffs(gas: str):
-    coeffs = find_solubility_coeffs(gas, "vantHoffQuad_SLin")
+    coeffs = find_coeffs(gas, "solubility", "vantHoffQuad_SLin")
     return [pQ(coeffs[c], units) for c, units in VANTHOFFQUAD_SLIN_UNITS.items()]
 
 
@@ -117,7 +140,7 @@ SCALEDCUBIC_SLIN_UNITS = {
 
 @unit_lookup(list(SCALEDCUBIC_SLIN_UNITS.values()))
 def get_scaledCubic_SLin_coeffs(gas: str):
-    coeffs = find_solubility_coeffs(gas, "scaledCubic_SLin")
+    coeffs = find_coeffs(gas, "solubility", "scaledCubic_SLin")
     return [pQ(coeffs[c], units) for c, units in SCALEDCUBIC_SLIN_UNITS.items()]
 
 
@@ -133,7 +156,7 @@ def get_ice_frac_coeff(gas: str):
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
-def __calc_Sc_W92(
+def __calc_Sc_cubic_T(
     gas,
     T: float,
     S: float,
@@ -149,17 +172,17 @@ def __calc_Sc_W92(
         saltfactor = 1
     else:
         raise ValueError("S must be a number >= 0.")
-    A, B, C, D = get_W92_coeffs(gas)
+    A, B, C, D = get_cubic_T_coeffs(gas)
     Sc = saltfactor * (A - B * T + C * T**2 - D * T**3)
     return Sc
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
-def __calc_Sc_HE17(gas, T: float, S: float) -> float:
+def __calc_Sc_eyring(gas, T: float, S: float) -> float:
     # Hamme & Emerson 2017 method
     # Eyring diffusivity calculation
     # units (cm2/s, kJ/mol)
-    (A_coeff, activation_energy) = get_E36_coeffs(gas)
+    (A_coeff, activation_energy) = get_eyring_coeffs(gas)
     D0 = A_coeff * np.exp(-activation_energy / (MGC * T.to("K")))  # -> cm2/s
     # Saltwater correction used by R. Hamme in her Matlab script (https://oceangaseslab.uvic.ca/download.html)
     D = D0 * (1 - 0.049 * S / EYRING_36_HAMME_SALT_CORRECTION)  # PSS78 as Salinity
@@ -169,14 +192,14 @@ def __calc_Sc_HE17(gas, T: float, S: float) -> float:
     return Sc
 
 
+# the Schmidt number forms, by the names used in gases.json
+SCHMIDT_FORMS = {"eyring": __calc_Sc_eyring, "cubic_T": __calc_Sc_cubic_T}
+SCHMIDT = FormByGas("schmidt", SCHMIDT_FORMS)
+
+
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")
 def calc_Sc(gas: str, T: float, S: float) -> float:
-    match gas:
-        case "He" | "Ne" | "Ar" | "Kr" | "Xe" | "N2":
-            return __calc_Sc_HE17(gas, T, S)
-        case "CFC11" | "CFC12" | "SF6" | "CO2":
-            return __calc_Sc_W92(gas, T, S)
-    raise NotImplementedError(f"Sc calculation not implemented for {gas}")
+    return SCHMIDT[gas](gas, T, S)
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
@@ -367,22 +390,7 @@ SOLUBILITY_FORMS = {
         __calc_dCstar_dS_scaledCubic_SLin,
     ),
 }
-
-
-class SolubilityByGas(dict):
-    # a dictionary with a clear error for a gas that is not in it
-    def __missing__(self, gas):
-        raise NotImplementedError(f"Solubility calculation not implemented for {gas}")
-
-
-# the solubility form each gas uses: the first one listed for it in gases.json
-SOLUBILITY = SolubilityByGas(
-    {
-        gas: SOLUBILITY_FORMS[info["solubility"][0]["form"]]
-        for gas, info in gases_info.items()
-        if info.get("solubility")
-    }
-)
+SOLUBILITY = FormByGas("solubility", SOLUBILITY_FORMS)
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")

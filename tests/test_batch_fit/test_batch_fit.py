@@ -397,7 +397,7 @@ def test_fallback_not_used_for_a_vectorisable_function():
 
 
 def test_fallback_for_an_if_on_a_value_warns_once():
-    # calc_Sc for SF6 uses __calc_Sc_W92, which has `if S > 0.005:`
+    # calc_Sc for SF6 uses __calc_Sc_cubic_T, which has `if S > 0.005:`
     f = VectorisedWithFallback(calc_Sc.fast)
     with pytest.warns(UserWarning, match="one problem at a time") as record:
         out = f("SF6", T_SC, S_SC)
@@ -410,7 +410,7 @@ def test_fallback_for_an_if_on_a_value_warns_once():
 def test_fallback_value_error_gives_nan_for_that_problem_only():
     f = VectorisedWithFallback(calc_Sc.fast)
     with pytest.warns(UserWarning):
-        out = f("SF6", T_SC, np.array([30.0, -1.0, 35.0]))  # __calc_Sc_W92 raises for S < 0
+        out = f("SF6", T_SC, np.array([30.0, -1.0, 35.0]))  # __calc_Sc_cubic_T raises for S < 0
     assert np.isnan(out[1])
     assert np.all(np.isfinite(out[[0, 2]]))
 

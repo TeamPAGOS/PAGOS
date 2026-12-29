@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
-from pagos.gas import calc_Ceq, calc_Cstar, calc_dCstar_dS, calc_dCstar_dT
+from pagos.gas import calc_Ceq, calc_Cstar, calc_dCstar_dS, calc_dCstar_dT, calc_Sc
 
 FUNCTIONS = {
     "Cstar": calc_Cstar,
@@ -37,6 +37,7 @@ def test_no_warning(gas, args):
         calc_Ceq(gas, 10, 35, 1, *args)
 
 
-def test_unknown_gas():
-    with pytest.raises(NotImplementedError, match="not implemented for Rn"):
-        calc_Cstar("Rn", 10, 35)
+@pytest.mark.parametrize("func", [*FUNCTIONS.values(), calc_Sc])
+def test_unknown_gas(func):
+    with pytest.raises(NotImplementedError, match="implemented for Rn"):
+        func("Rn", 10, 35)
