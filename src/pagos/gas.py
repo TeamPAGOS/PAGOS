@@ -161,7 +161,7 @@ def __calc_Sc_cubic_T(
     T: float,
     S: float,
 ) -> float:
-    # Wanninkhof 1992 method
+    # Wanninkhof 1992 method. The coefficients are for Sc in freshwater
     T = T - pQ(0, "degC")  # °C -> Δ°C from 0 °C, for arithmetic in T (as in Pint)
     # salt factor for if the water is salty or not. Threshold is low, therefore this method is only recommended
     # for waters with salinity approx. equal to 34 g/kg.
@@ -266,7 +266,8 @@ def __calc_Cstar_vantHoffQuad_SLin(
         ab = ABUNDANCES[gas]
     # C* = F * abundance, with F as in Weiss and Price 1980 (CO2), Warner and Weiss 1985
     # (CFCs) and Bullister et al. 2002 (SF6, which has no a4 term: a4 = 0)
-    # (F in mol/kg (per atm), abundance as mole fraction in mol_g/mol)
+    # (F in mol/kg (per atm of moist air: water vapour and fugacity corrections included),
+    # abundance as mole fraction in mol_g/mol)
     Cstar = (
         np.exp(
             a1
