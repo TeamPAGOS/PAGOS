@@ -125,8 +125,8 @@ You can add a gas that PAGOS does not have with `add_gas`, if its solubility and
 >>> N2O = add_gas(
 ...     name="N2O",
 ...     molar_mass=44.013,     # g/mol
-...     molar_volume=22252,    # ccSTP/mol
 ...     abundance=335e-9,      # mol/mol
+...     molar_volume=22252,    # ccSTP/mol
 ...     solubility=[
 ...         CalcMethod(
 ...             form="vantHoffQuad_SLin",
@@ -154,6 +154,7 @@ N<sub>2</sub>O now works like any other gas, in units, functions and models:
 ```
 
 - **Units of the coefficients**: give plain numbers in the units of the equation. The solubility must be **per kg** of water. Papers often have a second set of coefficients per litre, which would give results that are wrong by up to about 3%, without an error.
+- **Molar volume**: if you leave out `molar_volume`, PAGOS uses that of an ideal gas, 22414 ccSTP/mol. This only affects `ccSTP` units and `molvol`, but there it can be off by more than 1% (1.5% for SF<sub>6</sub>, 0.7% for CO<sub>2</sub>).
 - **Every script needs its own `add_gas`**: the gas is gone when Python stops.
 - **Data cannot be changed later**: to correct a mistake, restart Python (or the notebook kernel).
 - **Optional data**: `solubility`, `schmidt` and `ice_fractionation` can be left out. Only the functions that need them then raise an error for this gas. Ice fractionation is given as e.g. `[Constant(0.5, "my source")]`, with `from pagos import Constant`.

@@ -106,9 +106,12 @@ def test_N2O_matches_measurements(T, S, K0):
     assert per_litre.magnitude == approx(expected, rel=5e-3)
 
 
-def test_gas_without_methods():
-    add_gas("Bare", molar_mass=10, molar_volume=22400, abundance=1e-6)
+def test_gas_with_only_the_required_data():
+    add_gas("Bare", molar_mass=10, abundance=1e-6)
     assert gas.molmass("Bare").magnitude == 10
+    # the molar volume of an ideal gas
+    assert gas.molvol("Bare").magnitude == 22414
+    assert pQ(1, "mol_Bare").to("ccSTP_Bare").magnitude == approx(22414)
     with pytest.raises(NotImplementedError, match="No solubility calculation"):
         gas.calc_Ceq("Bare", 10, 35, 1)
     with pytest.raises(NotImplementedError, match="No schmidt calculation"):
@@ -120,7 +123,7 @@ def test_gas_without_methods():
 def test_added_gas_is_read_only():
     coeffs = dict(CUBIC_T)
     method = CalcMethod("cubic_T", coeffs, "test")
-    added = add_gas("Fixed", 10, 22400, 1e-6, schmidt=[method])
+    added = add_gas("Fixed", 10, 1e-6, schmidt=[method])
     coeffs["A"] = 1  # the user's own dictionary, not that of the gas
     assert added.schmidt[0].coeffs["A"] == 2055.6
     with pytest.raises(TypeError):

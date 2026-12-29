@@ -561,8 +561,8 @@ def check_constants(prop: str, constants: list[Constant]) -> tuple[Constant, ...
 def add_gas(
     name: str,
     molar_mass: float,
-    molar_volume: float,
     abundance: float,
+    molar_volume: float = 22414,
     solubility: list[CalcMethod] = (),
     schmidt: list[CalcMethod] = (),
     ice_fractionation: list[Constant] = (),
@@ -577,10 +577,10 @@ def add_gas(
     Args:
         name (str): name of the gas, of letters and digits
         molar_mass (float): in g/mol
-        molar_volume (float): in ccSTP/mol. If you do not know it, use that of an ideal
-            gas, 22414 (1.5% too high for SF6, 0.7% for CO2). It is only used for ccSTP
-            units and molvol.
         abundance (float): in the atmosphere, in mol/mol
+        molar_volume (float): in ccSTP/mol. The default is that of an ideal gas, 22414
+            (1.5% too high for SF6, 0.7% for CO2). It is only used for ccSTP units and
+            molvol.
         solubility (list[CalcMethod]): methods for calculating C*
         schmidt (list[CalcMethod]): methods for calculating the Schmidt number
         ice_fractionation (list[Constant]): partitioning coefficients between ice and
