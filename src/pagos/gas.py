@@ -6,8 +6,6 @@ import numpy as np
 
 from pagos.constants import (
     ABUNDANCES,
-    CFC_WARNERWEISS_85_COEFFS,
-    CO2_WEISSPRICE_80_COEFFS,
     EYRING_36_COEFFS,
     EYRING_36_HAMME_SALT_CORRECTION,
     ICE_FRACTIONATION_COEFFS,
@@ -17,10 +15,10 @@ from pagos.constants import (
     MOLAR_VOLUMES,
     NG_JENKINS_19_COEFFS,
     PAT,
-    SF6_BULLISTER_02_COEFFS,
     WANNINKHOF_92_COEFFS,
     WANNINKHOF_92_SALTFACTOR_COEFFS,
     ArNeN2_HAMMEEMERSON_04_COEFFS,
+    gases_info,
 )
 from pagos.core import unit_aware, unit_lookup
 from pagos.units import PAGOSQuantity, pQ
@@ -69,20 +67,30 @@ def get_E36_coeffs(gas: str):
     return [EYRING_36_COEFFS[gas][c] for c in ["A", "Ea"]]
 
 
-@unit_lookup(
-    ["", "", "", "", "permille^-1", "permille^-1", "permille^-1"],
-)
-def get_WP80WW85_coeffs(gas: str):
-    # CO2 (Weiss and Price 1980) uses the same functional form as the CFCs
-    coeffs = {**CFC_WARNERWEISS_85_COEFFS, **CO2_WEISSPRICE_80_COEFFS}
-    return list(coeffs[gas].values())
+def find_solubility_coeffs(gas: str, form: str) -> dict:
+    # coefficients of a gas for one solubility form, as plain numbers from gases.json
+    for method in gases_info[gas]["solubility"]:
+        if method["form"] == form:
+            return method["coeffs"]
+    raise NotImplementedError(f"No {form} solubility coefficients for {gas}")
 
 
-@unit_lookup(
-    ["", "", "", "permille^-1", "permille^-1", "permille^-1"],
-)
-def get_B02_coeffs(gas: str):
-    return list(SF6_BULLISTER_02_COEFFS[gas].values())
+# coefficients of the vantHoffQuad_SLin form, with their units (not in gases.json)
+VANTHOFFQUAD_SLIN_UNITS = {
+    "a1": "",
+    "a2": "",
+    "a3": "",
+    "a4": "",
+    "b1": "permille^-1",
+    "b2": "permille^-1",
+    "b3": "permille^-1",
+}
+
+
+@unit_lookup(list(VANTHOFFQUAD_SLIN_UNITS.values()))
+def get_vantHoffQuad_SLin_coeffs(gas: str):
+    coeffs = find_solubility_coeffs(gas, "vantHoffQuad_SLin")
+    return [pQ(coeffs[c], units) for c, units in VANTHOFFQUAD_SLIN_UNITS.items()]
 
 
 @unit_lookup(
@@ -181,16 +189,19 @@ def __calc_dCstar_dS_J19(gas, T: float, S: float) -> float:
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
-def __calc_Cstar_WP80WW85(gas, T: float, S: float, ab: str = "default") -> float:
+def __calc_Cstar_vantHoffQuad_SLin(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
     T_K = T.to("K")
     T_N = T_K / K100
-    a1, a2, a3, a4, b1, b2, b3 = get_WP80WW85_coeffs(gas)  # needs S in parts per thousand
+    # needs S in parts per thousand
+    a1, a2, a3, a4, b1, b2, b3 = get_vantHoffQuad_SLin_coeffs(gas)
     # TODO adopt for absolute salinity??
     # abundance
     if ab == "default":
         ab = ABUNDANCES[gas]
-    # C* = F * abundance, concentration calculated from Warner and Weiss 1985
-    # (Weiss and Price 1980 for CO2)
+    # C* = F * abundance, with F as in Weiss and Price 1980 (CO2), Warner and Weiss 1985
+    # (CFCs) and Bullister et al. 2002 (SF6, which has no a4 term: a4 = 0)
     # (F in mol/kg (per atm), abundance as mole fraction in mol_g/mol)
     Cstar = (
         np.exp(
@@ -209,11 +220,13 @@ def __calc_Cstar_WP80WW85(gas, T: float, S: float, ab: str = "default") -> float
 @unit_aware(
     {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
 )
-def __calc_dCstar_dT_WP80WW85(gas, T: float, S: float, ab: str = "default") -> float:
+def __calc_dCstar_dT_vantHoffQuad_SLin(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
     T_K = T.to("K")
     T_N = T_K / K100
-    Cstar = __calc_Cstar_WP80WW85(gas, T, S, ab)
-    a1, a2, a3, a4, b1, b2, b3 = get_WP80WW85_coeffs(gas)
+    Cstar = __calc_Cstar_vantHoffQuad_SLin(gas, T, S, ab)
+    a1, a2, a3, a4, b1, b2, b3 = get_vantHoffQuad_SLin_coeffs(gas)
     dexp_dTN = -a2 / T_N**2 + a3 / T_N + 2 * a4 * T_N + S * (b2 + 2 * b3 * T_N)
     return 1 / K100 * Cstar * dexp_dTN
 
@@ -222,54 +235,13 @@ def __calc_dCstar_dT_WP80WW85(gas, T: float, S: float, ab: str = "default") -> f
     {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"},
     "mol_g/kg/permille",
 )
-def __calc_dCstar_dS_WP80WW85(gas, T: float, S: float, ab: str = "default") -> float:
+def __calc_dCstar_dS_vantHoffQuad_SLin(
+    gas, T: float, S: float, ab: str = "default"
+) -> float:
     T_K = T.to("K")
     T_N = T_K / K100
-    Cstar = __calc_Cstar_WP80WW85(gas, T, S, ab)
-    a1, a2, a3, a4, b1, b2, b3 = get_WP80WW85_coeffs(gas)
-    dexp_dS = b1 + b2 * T_N + b3 * T_N**2
-    return Cstar * dexp_dS
-
-
-@unit_aware({"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg")
-def __calc_Cstar_B02(gas, T: float, S: float, ab: str = "default") -> float:
-    T_K = T.to("K")
-    T_N = T_K / K100
-    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)  # don't know salinity unit
-    # abundance
-    if ab == "default":
-        ab = ABUNDANCES[gas]
-    # C* = F*abundance, concentration calculated from Bullister et al. 2002
-    # (F in mol/kg (per atm), abundance as mole fraction in mol_g/mol)
-    Cstar = (
-        np.exp(a1 + a2 / T_N + a3 * np.log(T_N) + S * (b1 + b2 * T_N + b3 * T_N**2))
-        * pQ(1, "mol/kg")
-        * ab
-    )
-    return Cstar
-
-
-@unit_aware(
-    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"}, "mol_g/kg/K"
-)
-def __calc_dCstar_dT_B02(gas, T: float, S: float, ab: str = "default") -> float:
-    T_K = T.to("K")
-    T_N = T_K / K100
-    Cstar = __calc_Cstar_B02(gas, T, S, ab)
-    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)
-    dexp_dTN = -a2 / T_N**2 + a3 / T_N + S * (b2 + 2 * b3 * T_N)
-    return 1 / K100 * Cstar * dexp_dTN
-
-
-@unit_aware(
-    {"gas": None, "T": "degC", "S": "permille", "ab": "mol_g/mol"},
-    "mol_g/kg/permille",
-)
-def __calc_dCstar_dS_B02(gas, T: float, S: float, ab: str = "default") -> float:
-    T_K = T.to("K")
-    T_N = T_K / K100
-    Cstar = __calc_Cstar_B02(gas, T, S, ab)
-    a1, a2, a3, b1, b2, b3 = get_B02_coeffs(gas)
+    Cstar = __calc_Cstar_vantHoffQuad_SLin(gas, T, S, ab)
+    a1, a2, a3, a4, b1, b2, b3 = get_vantHoffQuad_SLin_coeffs(gas)
     dexp_dS = b1 + b2 * T_N + b3 * T_N**2
     return Cstar * dexp_dS
 
@@ -320,10 +292,8 @@ def calc_Cstar(gas: str, T: float, S: float, ab: float | str = "default"):
     match gas:
         case "He" | "Ne" | "Ar" | "Kr" | "Xe":
             return __calc_Cstar_J19(gas, T, S)
-        case "CFC11" | "CFC12" | "CO2":
-            return __calc_Cstar_WP80WW85(gas, T, S, ab)
-        case "SF6":
-            return __calc_Cstar_B02(gas, T, S, ab)
+        case "CFC11" | "CFC12" | "CO2" | "SF6":
+            return __calc_Cstar_vantHoffQuad_SLin(gas, T, S, ab)
         case "N2":
             return __calc_Cstar_HE04(gas, T, S)
     raise NotImplementedError(f"C* calculation not implemented for {gas}")
@@ -336,10 +306,8 @@ def calc_dCstar_dT(gas: str, T: float, S: float, ab: float | str = "default"):
     match gas:
         case "He" | "Ne" | "Ar" | "Kr" | "Xe":
             return __calc_dCstar_dT_J19(gas, T, S)
-        case "CFC11" | "CFC12" | "CO2":
-            return __calc_dCstar_dT_WP80WW85(gas, T, S, ab)
-        case "SF6":
-            return __calc_dCstar_dT_B02(gas, T, S, ab)
+        case "CFC11" | "CFC12" | "CO2" | "SF6":
+            return __calc_dCstar_dT_vantHoffQuad_SLin(gas, T, S, ab)
         case "N2":
             return __calc_dCstar_dT_HE04(gas, T, S)
     raise NotImplementedError(f"dC*/dT calculation not implemented for {gas}")
@@ -352,10 +320,8 @@ def calc_dCstar_dS(gas: str, T: float, S: float, ab: float | str = "default"):
     match gas:
         case "He" | "Ne" | "Ar" | "Kr" | "Xe":
             return __calc_dCstar_dS_J19(gas, T, S)
-        case "CFC11" | "CFC12" | "CO2":
-            return __calc_dCstar_dS_WP80WW85(gas, T, S, ab)
-        case "SF6":
-            return __calc_dCstar_dS_B02(gas, T, S, ab)
+        case "CFC11" | "CFC12" | "CO2" | "SF6":
+            return __calc_dCstar_dS_vantHoffQuad_SLin(gas, T, S, ab)
         case "N2":
             return __calc_dCstar_dS_HE04(gas, T, S)
     raise NotImplementedError(f"dC*/dS calculation not implemented for {gas}")
