@@ -155,9 +155,9 @@ def get_ice_frac_coeff(gas: str):
     # TODO update the values in gases.json after review of the literature
     if gas == "S":  # salt
         return ICE_FRACTIONATION_SALT
-    if gas not in GASES or GASES[gas].ice_fractionation is None:
+    if gas not in GASES or not GASES[gas].ice_fractionation:
         raise NotImplementedError(f"No ice fractionation coefficient for {gas}")
-    return GASES[gas].ice_fractionation
+    return GASES[gas].ice_fractionation[0].value
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")

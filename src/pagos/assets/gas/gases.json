@@ -27,7 +27,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 1.33, "source": "Loose et al. 2023"}
+            "ice_fractionation": [
+                {"value": 1.33, "source": "Loose et al. 2023"}
+            ]
         },
         "Ne":{
             "name": "Ne",
@@ -65,7 +67,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0.83, "source": "Loose et al. 2023"}
+            "ice_fractionation": [
+                {"value": 0.83, "source": "Loose et al. 2023"}
+            ]
         },
         "Ar": {
             "name": "Ar",
@@ -103,7 +107,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0.49, "source": "Loose et al. 2023"}
+            "ice_fractionation": [
+                {"value": 0.49, "source": "Loose et al. 2023"}
+            ]
         },
         "Kr": {
             "name": "Kr",
@@ -132,7 +138,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0.4, "source": "Loose et al. 2023"}
+            "ice_fractionation": [
+                {"value": 0.4, "source": "Loose et al. 2023"}
+            ]
         },
         "Xe": {
             "name": "Xe",
@@ -162,7 +170,9 @@
                     "note": "cubic fitted to Sc from the eyring coefficients, 5–35 °C; form of Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0.5, "source": "Loose et al. 2023"}
+            "ice_fractionation": [
+                {"value": 0.5, "source": "Loose et al. 2023"}
+            ]
         },
         "CFC11": {
             "name": "CFC11",
@@ -186,7 +196,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0, "source": "assumed"}
+            "ice_fractionation": [
+                {"value": 0, "source": "assumed"}
+            ]
         },
         "CFC12": {
             "name": "CFC12",
@@ -210,7 +222,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0, "source": "assumed"}
+            "ice_fractionation": [
+                {"value": 0, "source": "assumed"}
+            ]
         },
         "SF6": {
             "name": "SF6",
@@ -234,7 +248,9 @@
                     "source": "Wanninkhof 1992"
                 }
             ],
-            "ice_fractionation": {"value": 0, "source": "assumed"}
+            "ice_fractionation": [
+                {"value": 0, "source": "assumed"}
+            ]
         },
         "N2": {
             "name": "N2",

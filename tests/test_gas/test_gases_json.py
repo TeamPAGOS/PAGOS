@@ -45,8 +45,7 @@ def test_methods(name, prop):
 @pytest.mark.parametrize("name", GASES)
 def test_ice_fractionation(name):
     # not every gas has one
-    if "ice_fractionation" in GASES[name]:
-        entry = GASES[name]["ice_fractionation"]
+    for entry in GASES[name].get("ice_fractionation", []):
         assert isinstance(entry["value"], (int, float))
         assert entry["source"]
 

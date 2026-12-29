@@ -9,7 +9,7 @@ from types import MappingProxyType
 from pagos.constants import ABUNDANCES, MOLAR_MASSES, MOLAR_VOLUMES, gases_info
 from pagos.units import PAGOSQuantity, pQ
 
-# Both classes are read-only (frozen): PAGOS caches the coefficients the first time they
+# These classes are read-only (frozen): PAGOS caches the coefficients the first time they
 # are used, so a later change to them could have no effect.
 
 
@@ -24,9 +24,18 @@ class CalcMethod:
 
 
 @dataclass(frozen=True)
+class Constant:
+    """One published value of a property that is a single number."""
+
+    value: PAGOSQuantity
+    source: str  # where the value comes from
+    note: str | None = None
+
+
+@dataclass(frozen=True)
 class Gas:
-    """The data of one gas. The first solubility and the first Schmidt number method are
-    the ones PAGOS uses."""
+    """The data of one gas. Of each property with several methods or values, PAGOS uses
+    the first."""
 
     name: str
     molar_mass: PAGOSQuantity
@@ -34,19 +43,22 @@ class Gas:
     abundance: PAGOSQuantity
     solubility: tuple[CalcMethod, ...]
     schmidt: tuple[CalcMethod, ...]
-    ice_fractionation: PAGOSQuantity | None  # None: PAGOS has no value for this gas
-    ice_fractionation_source: str | None
+    ice_fractionation: tuple[Constant, ...]  # empty: PAGOS has no value for this gas
 
     @property
     def sources(self) -> dict[str, list[str]]:
-        """The sources of the gas's data, by property, in the order of the methods."""
-        sources = {
-            "solubility": [method.source for method in self.solubility],
-            "schmidt": [method.source for method in self.schmidt],
+        """The sources of the gas's data, by property, in the order of the methods or
+        values. Properties without data are left out."""
+        properties = {
+            "solubility": self.solubility,
+            "schmidt": self.schmidt,
+            "ice_fractionation": self.ice_fractionation,
         }
-        if self.ice_fractionation_source is not None:
-            sources["ice_fractionation"] = [self.ice_fractionation_source]
-        return sources
+        return {
+            name: [entry.source for entry in entries]
+            for name, entries in properties.items()
+            if entries
+        }
 
 
 def read_methods(entries: list[dict]) -> tuple[CalcMethod, ...]:
@@ -62,10 +74,21 @@ def read_methods(entries: list[dict]) -> tuple[CalcMethod, ...]:
     )
 
 
+def read_constants(entries: list[dict], units: str) -> tuple[Constant, ...]:
+    # the Constants of one list in gases.json, e.g. that of "ice_fractionation"
+    return tuple(
+        Constant(
+            value=pQ(entry["value"], units),
+            source=entry["source"],
+            note=entry.get("note"),
+        )
+        for entry in entries
+    )
+
+
 def read_gas(info: dict) -> Gas:
     # the Gas of one block in gases.json
     name = info["name"]
-    ice = info.get("ice_fractionation")
     return Gas(
         name=name,
         molar_mass=MOLAR_MASSES[name],
@@ -73,8 +96,9 @@ def read_gas(info: dict) -> Gas:
         abundance=ABUNDANCES[name],
         solubility=read_methods(info.get("solubility", [])),
         schmidt=read_methods(info.get("schmidt", [])),
-        ice_fractionation=pQ(ice["value"], "dimensionless") if ice else None,
-        ice_fractionation_source=ice["source"] if ice else None,
+        ice_fractionation=read_constants(
+            info.get("ice_fractionation", []), "dimensionless"
+        ),
     )
 
 

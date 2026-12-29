@@ -96,10 +96,10 @@ Each gas has the following attributes:
 | `molar_mass`, `molar_volume`, `abundance` | Same as `molmass`, `molvol` and `abn` |
 | `solubility` | Methods for calculating $C^\ast$ |
 | `schmidt` | Methods for calculating $\mathrm{Sc}$ |
-| `ice_fractionation`, `ice_fractionation_source` | Partitioning coefficient between ice and water, and its source (`None` if PAGOS has no value) |
-| `sources` | Sources of all of the above methods and of the ice fractionation coefficient |
+| `ice_fractionation` | Values of the partitioning coefficient between ice and water (empty if PAGOS has none) |
+| `sources` | Sources of all of the above methods and values |
 
-There can be several published methods for the same property, so `solubility` and `schmidt` are sequences. **PAGOS always uses the first method**; any others are there for reference. Each method has the name of its equation (`form`), the coefficients (`coeffs`), their `source`, and sometimes a `note`:
+There can be several published methods or values for the same property, so `solubility`, `schmidt` and `ice_fractionation` are sequences. **PAGOS always uses the first one**; any others are there for reference. Each method has the name of its equation (`form`), the coefficients (`coeffs`), their `source`, and sometimes a `note`:
 ```py
 >>> for method in Ar.schmidt:
 ...     print(method.form, "-", method.source)
@@ -107,6 +107,13 @@ eyring - Jähne et al. 1987
 cubic_T - Wanninkhof 1992
 >>> Ar.schmidt[0].note
 "interpolated from He, Ne, Kr and Xe (D against 1/√molar mass), as in R. Hamme's gas_diffusion.m"
+```
+The ice fractionation coefficient is a single number, so it has a `value` instead of an equation and coefficients:
+```py
+>>> print(Ar.ice_fractionation[0].value)
+0.49 dimensionless
+>>> Ar.ice_fractionation[0].source
+'Loose et al. 2023'
 ```
 
 `GASES` is only for looking things up: its gases cannot be changed, and functions take the name of the gas (`"Ar"`), not the object.
