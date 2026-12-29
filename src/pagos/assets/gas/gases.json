@@ -14,6 +14,18 @@
                     },
                     "source": "Jenkins et al. 2019"
                 }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.00818, "Ea": 11.7},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 377.09, "B": 19.154, "C": 0.50137, "D": 0.005669},
+                    "source": "Wanninkhof 1992"
+                }
             ]
         },
         "Ne":{
@@ -39,6 +51,18 @@
                     "source": "Hamme & Emerson 2004",
                     "note": "ln(1000) subtracted from A0, as the source gives Ne in nmol/kg"
                 }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.01608, "Ea": 14.84},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 764.0, "B": 42.234, "C": 1.1581, "D": 0.013405},
+                    "source": "Wanninkhof 1992"
+                }
             ]
         },
         "Ar": {
@@ -63,6 +87,19 @@
                     },
                     "source": "Hamme & Emerson 2004"
                 }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.02227, "Ea": 16.68},
+                    "source": "Jähne et al. 1987",
+                    "note": "interpolated from the other gases"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 1759.7, "B": 117.37, "C": 3.6959, "D": 0.046527},
+                    "source": "Wanninkhof 1992"
+                }
             ]
         },
         "Kr": {
@@ -78,6 +115,18 @@
                         "B0": -0.049522, "B1": 0.024434, "B2": -0.0033968, "C0": 4.19208e-06
                     },
                     "source": "Jenkins et al. 2019"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.06393, "Ea": 20.2},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 2032.7, "B": 127.55, "C": 3.7621, "D": 0.045236},
+                    "source": "Wanninkhof 1992"
                 }
             ]
         },
@@ -95,6 +144,19 @@
                     },
                     "source": "Jenkins et al. 2019"
                 }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.09007, "Ea": 21.61},
+                    "source": "Jähne et al. 1987"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 2589.7, "B": 153.39, "C": 3.957, "D": 0.039801},
+                    "source": "Wanninkhof 1992",
+                    "note": "fitted to the curve of Jähne et al. 1987"
+                }
             ]
         },
         "CFC11": {
@@ -110,6 +172,13 @@
                         "b1": -0.146531, "b2": 0.093621, "b3": -0.0160693
                     },
                     "source": "Warner & Weiss 1985"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 3723.7, "B": 248.37, "C": 7.8208, "D": 0.098455},
+                    "source": "Wanninkhof 1992"
                 }
             ]
         },
@@ -127,6 +196,13 @@
                     },
                     "source": "Warner & Weiss 1985"
                 }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 3422.7, "B": 228.3, "C": 7.1886, "D": 0.090496},
+                    "source": "Wanninkhof 1992"
+                }
             ]
         },
         "SF6": {
@@ -142,6 +218,13 @@
                         "b1": 0.0293201, "b2": -0.0351974, "b3": 0.00740056
                     },
                     "source": "Bullister et al. 2002"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 3255.3, "B": 217.13, "C": 6.837, "D": 0.08607},
+                    "source": "Wanninkhof 1992"
                 }
             ]
         },
@@ -159,6 +242,18 @@
                     },
                     "source": "Hamme & Emerson 2004"
                 }
+            ],
+            "schmidt": [
+                {
+                    "form": "eyring",
+                    "coeffs": {"A": 0.03412, "Ea": 18.5},
+                    "source": "Ferrell & Himmelblau 1967"
+                },
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 1970.7, "B": 131.45, "C": 4.139, "D": 0.052106},
+                    "source": "Wanninkhof 1992"
+                }
             ]
         },
         "CO2": {
@@ -174,6 +269,13 @@
                         "b1": 0.025695, "b2": -0.025225, "b3": 0.0049867
                     },
                     "source": "Weiss & Price 1980"
+                }
+            ],
+            "schmidt": [
+                {
+                    "form": "cubic_T",
+                    "coeffs": {"A": 1911.1, "B": 118.11, "C": 3.4527, "D": 0.04132},
+                    "source": "Wanninkhof 1992"
                 }
             ]
         }

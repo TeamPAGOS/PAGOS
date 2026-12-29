@@ -5,7 +5,9 @@ from pathlib import Path
 from pagos.units import pQ
 
 # gases json file
-with open(Path(__file__).parent / "assets" / "gas" / "gases.json", "r") as gases_file:
+with open(
+    Path(__file__).parent / "assets" / "gas" / "gases.json", "r", encoding="utf-8"
+) as gases_file:
     gases_info = json.load(gases_file)["gases"]
 # Atmospheric pressure
 PAT = pQ(101325, "Pa")
