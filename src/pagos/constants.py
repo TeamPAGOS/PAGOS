@@ -54,8 +54,8 @@ SHARQAWY_10_COEFFS = {
 }
 
 
-# constants for gas.py calculations. The solubility and Schmidt number coefficients of
-# the gases are in gases.json.
+# constants for gas.py calculations. The solubility, Schmidt number and ice
+# fractionation coefficients of the gases are in gases.json.
 ABUNDANCES = {
     gases_info[k]["name"]: pQ(
         gases_info[k]["abn [mol_g/mol]"], f"mol_{gases_info[k]['name']}/mol"
@@ -111,18 +111,7 @@ Kr_WEISSKYSER_78_COEFFS = {
     }
 }
 
-# ice fractionation coefficients for dissolved gases undergoing freezing from seawater to
-# sea ice. NGs are from Loose et al. 2023. For salt, 0.3 was assumed according to
-# Loose 2016. Others assumed to be 0 for now.
-# TODO update these after review of the literature
-ICE_FRACTIONATION_COEFFS = {
-    "He": 1.33,
-    "Ne": 0.83,
-    "Ar": 0.49,
-    "Kr": 0.4,
-    "Xe": 0.5,
-    "SF6": 0,
-    "CFC11": 0,
-    "CFC12": 0,
-    "S": 0.3,
-}
+# ice fractionation coefficient for salt, assumed according to Loose 2016 (those of the
+# gases are in gases.json)
+# TODO update this after review of the literature
+ICE_FRACTIONATION_SALT = 0.3

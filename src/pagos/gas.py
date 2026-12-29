@@ -10,7 +10,7 @@ import numpy as np
 from pagos.constants import (
     ABUNDANCES,
     EYRING_36_HAMME_SALT_CORRECTION,
-    ICE_FRACTIONATION_COEFFS,
+    ICE_FRACTIONATION_SALT,
     K100,
     MGC,
     MOLAR_MASSES,
@@ -152,7 +152,13 @@ def warn_if_ab_given(ab, function_name: str):
 
 @unit_lookup("dimensionless")
 def get_ice_frac_coeff(gas: str):
-    return ICE_FRACTIONATION_COEFFS[gas]
+    # fractionation undergone by dissolved gases when seawater freezes to sea ice
+    # TODO update the values in gases.json after review of the literature
+    if gas == "S":  # salt
+        return ICE_FRACTIONATION_SALT
+    if "ice_fractionation" not in gases_info.get(gas, {}):
+        raise NotImplementedError(f"No ice fractionation coefficient for {gas}")
+    return gases_info[gas]["ice_fractionation"]["value"]
 
 
 @unit_aware({"gas": None, "T": "degC", "S": "permille"}, "dimensionless")

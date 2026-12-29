@@ -40,3 +40,18 @@ def test_methods(name, prop):
         assert set(method["coeffs"]) == set(COEFFS[prop][method["form"]])
         assert all(isinstance(c, (int, float)) for c in method["coeffs"].values())
         assert method["source"]
+
+
+@pytest.mark.parametrize("name", GASES)
+def test_ice_fractionation(name):
+    # not every gas has one
+    if "ice_fractionation" in GASES[name]:
+        entry = GASES[name]["ice_fractionation"]
+        assert isinstance(entry["value"], (int, float))
+        assert entry["source"]
+
+
+@pytest.mark.parametrize("name", ["CO2", "Rn"])
+def test_no_ice_fractionation(name):
+    with pytest.raises(NotImplementedError, match=f"coefficient for {name}"):
+        gas.get_ice_frac_coeff(name)

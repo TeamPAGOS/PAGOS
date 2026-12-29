@@ -26,7 +26,8 @@
                     "coeffs": {"A": 377.09, "B": 19.154, "C": 0.50137, "D": 0.005669},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 1.33, "source": "Loose et al. 2023"}
         },
         "Ne":{
             "name": "Ne",
@@ -63,7 +64,8 @@
                     "coeffs": {"A": 764.0, "B": 42.234, "C": 1.1581, "D": 0.013405},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0.83, "source": "Loose et al. 2023"}
         },
         "Ar": {
             "name": "Ar",
@@ -100,7 +102,8 @@
                     "coeffs": {"A": 1759.7, "B": 117.37, "C": 3.6959, "D": 0.046527},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0.49, "source": "Loose et al. 2023"}
         },
         "Kr": {
             "name": "Kr",
@@ -128,7 +131,8 @@
                     "coeffs": {"A": 2032.7, "B": 127.55, "C": 3.7621, "D": 0.045236},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0.4, "source": "Loose et al. 2023"}
         },
         "Xe": {
             "name": "Xe",
@@ -157,7 +161,8 @@
                     "source": "Wanninkhof 1992",
                     "note": "fitted to the curve of Jähne et al. 1987"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0.5, "source": "Loose et al. 2023"}
         },
         "CFC11": {
             "name": "CFC11",
@@ -180,7 +185,8 @@
                     "coeffs": {"A": 3723.7, "B": 248.37, "C": 7.8208, "D": 0.098455},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0, "source": "assumed"}
         },
         "CFC12": {
             "name": "CFC12",
@@ -203,7 +209,8 @@
                     "coeffs": {"A": 3422.7, "B": 228.3, "C": 7.1886, "D": 0.090496},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0, "source": "assumed"}
         },
         "SF6": {
             "name": "SF6",
@@ -226,7 +233,8 @@
                     "coeffs": {"A": 3255.3, "B": 217.13, "C": 6.837, "D": 0.08607},
                     "source": "Wanninkhof 1992"
                 }
-            ]
+            ],
+            "ice_fractionation": {"value": 0, "source": "assumed"}
         },
         "N2": {
             "name": "N2",
