@@ -271,7 +271,7 @@ def __calc_Cstar_vantHoffQuad_SLin(
         ab = GASES[gas].abundance
     # C* = F * abundance, with F as in Weiss and Price 1980 (CO2), Warner and Weiss 1985
     # (CFCs) and Bullister et al. 2002 (SF6, which has no a4 term: a4 = 0)
-    # (F in mol/kg (per atm of moist air: water vapour and fugacity corrections included),
+    # (F in mol/kg, at 1 atm of moist air: water vapour and fugacity corrections included;
     # abundance as mole fraction in mol_g/mol)
     Cstar = (
         np.exp(

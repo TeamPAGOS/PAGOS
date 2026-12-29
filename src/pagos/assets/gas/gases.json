@@ -95,7 +95,7 @@
                     "form": "eyring",
                     "coeffs": {"A": 0.02227, "Ea": 16.68},
                     "source": "Jähne et al. 1987",
-                    "note": "interpolated from the other gases"
+                    "note": "interpolated from He, Ne, Kr and Xe (D against 1/√molar mass), as in R. Hamme's gas_diffusion.m"
                 },
                 {
                     "form": "cubic_T",
@@ -158,8 +158,8 @@
                 {
                     "form": "cubic_T",
                     "coeffs": {"A": 2589.7, "B": 153.39, "C": 3.957, "D": 0.039801},
-                    "source": "Wanninkhof 1992",
-                    "note": "fitted to the curve of Jähne et al. 1987"
+                    "source": "Jähne et al. 1987",
+                    "note": "cubic fitted to Sc from the eyring coefficients, 5–35 °C; form of Wanninkhof 1992"
                 }
             ],
             "ice_fractionation": {"value": 0.5, "source": "Loose et al. 2023"}

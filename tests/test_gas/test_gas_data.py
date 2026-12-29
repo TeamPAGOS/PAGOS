@@ -13,7 +13,10 @@ def test_gas():
     assert Ar.abundance == pQ(0.934e-2, "mol_Ar/mol")
     assert [method.form for method in Ar.schmidt] == ["eyring", "cubic_T"]
     assert Ar.schmidt[0].coeffs == {"A": 0.02227, "Ea": 16.68}
-    assert Ar.schmidt[0].note == "interpolated from the other gases"
+    assert Ar.schmidt[0].note == (
+        "interpolated from He, Ne, Kr and Xe (D against 1/√molar mass), "
+        "as in R. Hamme's gas_diffusion.m"
+    )
     assert Ar.schmidt[1].note is None
     assert Ar.ice_fractionation == pQ(0.49, "dimensionless")
     assert Ar.sources == {

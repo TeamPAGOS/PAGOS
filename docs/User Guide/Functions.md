@@ -106,7 +106,7 @@ There can be several published methods for the same property, so `solubility` an
 eyring - Jähne et al. 1987
 cubic_T - Wanninkhof 1992
 >>> Ar.schmidt[0].note
-'interpolated from the other gases'
+"interpolated from He, Ne, Kr and Xe (D against 1/√molar mass), as in R. Hamme's gas_diffusion.m"
 ```
 
 `GASES` is only for looking things up: its gases cannot be changed, and functions take the name of the gas (`"Ar"`), not the object.
