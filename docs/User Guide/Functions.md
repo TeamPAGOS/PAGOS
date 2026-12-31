@@ -238,9 +238,13 @@ For the Schmidt number $\mathrm{Sc}$:
 
     $A$ (`A`) must be in cm<sup>2</sup>/s and $E_a$ (`Ea`) in kJ/mol.
 
-- `cubic_T` (used for CFC-11, CFC-12, SF<sub>6</sub>, CO<sub>2</sub>), where $f$ is 1 up to $S = 5$ ‰, and the seawater correction of Wanninkhof 1992 above that:
+- `cubic_T` (used for CFC-11, CFC-12, SF<sub>6</sub>, CO<sub>2</sub>), where $f$ is the seawater correction of Wanninkhof 1992:
 
-    $$\mathrm{Sc} = f\,(A - Bt + Ct^2 - Dt^3)$$
+    $$\mathrm{Sc} = f\cdot(A - Bt + Ct^2 - Dt^3)$$
+
+    $$f = \begin{cases} 1 & S \le 5\ \mathrm{‰} \\[1ex] \dfrac{f_0 + f_1t + f_2t^2 + f_3t^3}{0.94} & S > 5\ \mathrm{‰} \end{cases}$$
+
+    with $f_{0,1,2,3} = 1.052,\ 1.3\times10^{-3},\ 5\times10^{-6},\ -5\times10^{-7}$.
 
 !!! note "The `ab` argument"
     Only `vantHoffQuad_SLin` depends on the atmospheric abundance. For gases that use another equation, including your own, `ab` is ignored, with a warning.
