@@ -1,0 +1,1295 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="PAGOS Documentation">
+      
+      
+      
+        <link rel="canonical" href="https://teampagos.github.io/pagos/User%20Guide/Structural%20MC/">
+      
+      
+        <link rel="prev" href="../Monte%20Carlo%20Fitting/">
+      
+      
+        <link rel="next" href="../Built-in%20Models/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../img/PAGOS_Logo_GO.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Structural MC - PAGOS</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M13%209h-2V7h2m0%2010h-2v-6h2m-1-9A10%2010%200%200%200%202%2012a10%2010%200%200%200%2010%2010%2010%2010%200%200%200%2010-10A10%2010%200%200%200%2012%202%22/%3E%3C/svg%3E');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="cyan">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#structural-mc" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="PAGOS" class="md-header__button md-logo" aria-label="PAGOS" data-md-component="logo">
+      
+  <img src="../../img/PAGOS_Logo_New.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            PAGOS
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Structural MC
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="cyan"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="cyan"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+          <a href="javascript:void(0)" class="md-search__icon md-icon" title="Share" aria-label="Share" data-clipboard data-clipboard-text="" data-md-component="search-share" tabindex="-1">
+            
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91s2.92-1.3 2.92-2.91A2.92 2.92 0 0 0 18 16.08"/></svg>
+          </a>
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/TeamPAGOS/PAGOS" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    PAGOS
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="PAGOS" class="md-nav__button md-logo" aria-label="PAGOS" data-md-component="logo">
+      
+  <img src="../../img/PAGOS_Logo_New.svg" alt="logo">
+
+    </a>
+    PAGOS
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/TeamPAGOS/PAGOS" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    PAGOS
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../Getting%20Started/Usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Quantities%20and%20Magnitudes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quantities and Magnitudes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Non-Multiplicative%20Quantities/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Non-Multiplicative Quantities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Fast%20Calculations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fast Calculations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Modelling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Monte%20Carlo%20Fitting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monte Carlo Fitting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Structural MC
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Structural MC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sharing-across-samplestracers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sharing across samples/tracers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#overwriting-internal-mc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overwriting Internal MC
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Built-in%20Models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Built-in Models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Development
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../Development/Contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#sharing-across-samplestracers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sharing across samples/tracers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#overwriting-internal-mc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overwriting Internal MC
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../Quantities%20and%20Magnitudes/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    User Guide
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="structural-mc">Structural MC</h1>
+<p>The Monte Carlo capabilities shown thus far only concerned the propagation of errors in the data, through the fitting machinery and into the fit results.</p>
+<p><img alt="A Monte Carlo fit: every draw of the data passes through the same fit, giving one set of fit parameters per draw" src="../../img/mc_procedure_diagram.svg" /></p>
+<p>However, what if we want to nest MC-behaviour inside itself? For example, take the UA model we have seen already:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-0-1"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.gas</span><span class="w"> </span><span class="kn">import</span> <span class="n">calc_Ceq</span><span class="p">,</span> <span class="n">abn</span>
+</span><span id="__span-0-2"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">unit_aware</span>
+</span><span id="__span-0-3">
+</span><span id="__span-0-4"><span class="nd">@unit_aware</span><span class="p">(</span>
+</span><span id="__span-0-5">    <span class="p">{</span><span class="s2">"gas"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">:</span> <span class="s2">"degC"</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="s2">"permille"</span><span class="p">,</span> <span class="s2">"p"</span><span class="p">:</span> <span class="s2">"atm"</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">:</span> <span class="s2">"mol/kg"</span><span class="p">},</span> <span class="s2">"mol_gas/kg"</span>
+</span><span id="__span-0-6"><span class="p">)</span>
+</span><span id="__span-0-7"><span class="k">def</span><span class="w"> </span><span class="nf">ua</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">A</span><span class="p">):</span>
+</span><span id="__span-0-8">    <span class="k">return</span> <span class="n">calc_Ceq</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span> <span class="o">+</span> <span class="n">A</span> <span class="o">*</span> <span class="n">abn</span><span class="p">(</span><span class="n">gas</span><span class="p">)</span>
+</span></code></pre></div></p>
+<p>The values returned by <code>calc_Ceq</code> for the noble gases come from <a href="https://www.sciencedirect.com/science/article/pii/S0304420318303037?via%3Dihub">Jenkins et al. 2019</a>, who state that their formulae are accurate to within 0.10% for temperatures between 0 to 35 °C and salinities between 0 and 40 permille. Let's imagine you are more sceptical of this and decide to use a 0.5% uncertainty. How can we include this 0.5%?</p>
+<p><div class="language-py highlight"><pre><span></span><code><span id="__span-1-1"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.gas</span><span class="w"> </span><span class="kn">import</span> <span class="n">calc_Ceq</span><span class="p">,</span> <span class="n">abn</span>
+</span><span id="__span-1-2"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">mc</span><span class="p">,</span> <span class="n">unit_aware</span>
+</span><span id="__span-1-3"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos</span><span class="w"> </span><span class="kn">import</span> <span class="n">TracerModel</span>
+</span><span id="__span-1-4">
+</span><span id="__span-1-5"><span class="nd">@unit_aware</span><span class="p">(</span>
+</span><span id="__span-1-6">    <span class="p">{</span><span class="s2">"gas"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">:</span> <span class="s2">"degC"</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="s2">"permille"</span><span class="p">,</span> <span class="s2">"p"</span><span class="p">:</span> <span class="s2">"atm"</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">:</span> <span class="s2">"mol/kg"</span><span class="p">},</span> <span class="s2">"mol_gas/kg"</span>
+</span><span id="__span-1-7"><span class="p">)</span>
+</span><span id="__span-1-8"><span class="k">def</span><span class="w"> </span><span class="nf">ua_mc</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">A</span><span class="p">):</span>
+</span><span id="__span-1-9">    <span class="n">ceq</span> <span class="o">=</span> <span class="n">mc</span><span class="p">(</span><span class="mf">0.005</span><span class="p">)(</span><span class="n">calc_Ceq</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">))</span>
+</span><span id="__span-1-10">    <span class="k">return</span> <span class="n">ceq</span> <span class="o">+</span> <span class="n">A</span> <span class="o">*</span> <span class="n">abn</span><span class="p">(</span><span class="n">gas</span><span class="p">)</span>
+</span><span id="__span-1-11">
+</span><span id="__span-1-12"><span class="n">ua_mc_mod</span> <span class="o">=</span> <span class="n">TracerModel</span><span class="p">(</span><span class="n">ua_mc</span><span class="p">)</span>
+</span></code></pre></div>
+Above we see the solution. PAGOS provides a function, <code>mc</code>, which acts as a marker for the fit procedure. Each value wrapped in <code>mc(std)(...)</code> will be varied according to a normal distribution on every MC draw, such that it emulates a quantity with a relative error of <code>std</code>. In the above example, the equilibrium concentration is varied such that its relative error is 0.5%.</p>
+<p>Fitting the new model regularly with <code>.fit</code>/<code>.fit_dataframe</code> will not perform MC fitting and will provide the same answers as for the unchanged model:</p>
+<div class="language-py highlight"><pre><span></span><code><span id="__span-2-1"><span class="c1"># dataset and tracers as in the Monte Carlo Fitting chapter</span>
+</span><span id="__span-2-2"><span class="n">ua_mod</span> <span class="o">=</span> <span class="n">TracerModel</span><span class="p">(</span><span class="n">ua</span><span class="p">)</span>
+</span><span id="__span-2-3"><span class="n">init_guesses</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"T"</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">:</span> <span class="mf">1e-4</span><span class="p">}</span>
+</span><span id="__span-2-4">
+</span><span id="__span-2-5"><span class="n">fit_ua</span> <span class="o">=</span> <span class="n">ua_mod</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-2-6">                              <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-2-7">                              <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">)</span>
+</span><span id="__span-2-8"><span class="n">fit_ua_structural</span> <span class="o">=</span> <span class="n">ua_mc_mod</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-2-9">                                            <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-2-10">                                            <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">)</span>
+</span><span id="__span-2-11">
+</span><span id="__span-2-12"><span class="nb">print</span><span class="p">(</span><span class="n">fit_ua</span><span class="o">.</span><span class="n">get_results</span><span class="p">()</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">fit_ua_structural</span><span class="o">.</span><span class="n">get_results</span><span class="p">()))</span>
+</span><span id="__span-2-13"><span class="c1"># -&gt; True</span>
+</span></code></pre></div>
+<p>However, using an MC fit (including the <code>nmc</code> argument) will show the difference:</p>
+<p><div class="language-py highlight"><pre><span></span><code><span id="__span-3-1"><span class="n">fit_ua_structural_mc</span> <span class="o">=</span> <span class="n">ua_mc_mod</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-3-2">                                               <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-3-3">                                               <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">,</span>
+</span><span id="__span-3-4">                                               <span class="n">nmc</span><span class="o">=</span><span class="mi">10000</span><span class="p">)</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1">Monte Carlo fit summary: ua_mc, fitted T, A
+</span><span id="__span-4-2">20 samples x 10000 draws = 200000 fits: 200000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
+</span><span id="__span-4-3">
+</span><span id="__span-4-4">Results per sample (mean ± standard deviation of the draws):
+</span><span id="__span-4-5">              T [°C]          A [mol/kg]
+</span><span id="__span-4-6">sample
+</span><span id="__span-4-7">0        7.96 ± 0.32  (2.693 ± 0.055)e-4
+</span><span id="__span-4-8">1       20.12 ± 0.45    (6.36 ± 0.39)e-5
+</span><span id="__span-4-9">2       14.56 ± 0.39  (1.505 ± 0.044)e-4
+</span><span id="__span-4-10">3       13.95 ± 0.35    (8.67 ± 0.45)e-5
+</span><span id="__span-4-11">4       13.22 ± 0.51  (8.803 ± 0.079)e-4
+</span><span id="__span-4-12">5       21.48 ± 0.36  (1.487 ± 0.042)e-4
+</span><span id="__span-4-13">6       27.86 ± 0.40    (2.56 ± 0.35)e-5
+</span><span id="__span-4-14">7        7.64 ± 0.33    (8.54 ± 0.32)e-5
+</span><span id="__span-4-15">8       19.05 ± 0.32  (1.455 ± 0.038)e-4
+</span><span id="__span-4-16">9       11.59 ± 0.40    (1.91 ± 0.31)e-5
+</span><span id="__span-4-17">... and 10 more samples (see get_results())
+</span><span id="__span-4-18">
+</span><span id="__span-4-19">Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
+</span><span id="__span-4-20">  T - A: 0.16 (-0.24 to 0.26)
+</span><span id="__span-4-21">
+</span><span id="__span-4-22">Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
+</span><span id="__span-4-23">                                                       T                      A
+</span><span id="__span-4-24">  He (drawn)                         0.02 (0.01 to 0.04)    0.56 (0.31 to 0.73)
+</span><span id="__span-4-25">  Ne (drawn)                         0.00 (0.00 to 0.01)    0.11 (0.02 to 0.26)
+</span><span id="__span-4-26">  Ar (drawn)                         0.11 (0.04 to 0.21)    0.00 (0.00 to 0.01)
+</span><span id="__span-4-27">  Kr (drawn)                         0.22 (0.09 to 0.40)    0.00 (0.00 to 0.02)
+</span><span id="__span-4-28">  Xe (drawn)                         0.39 (0.22 to 0.56)    0.02 (0.01 to 0.03)
+</span><span id="__span-4-29">  S (drawn)                          0.01 (0.00 to 0.04)    0.00 (0.00 to 0.02)
+</span><span id="__span-4-30">  p (drawn)                          0.09 (0.03 to 0.36)    0.09 (0.02 to 0.45)
+</span><span id="__span-4-31">  mc(0.005)(cal...) on line 9, He    0.01 (0.00 to 0.01)    0.15 (0.04 to 0.31)
+</span><span id="__span-4-32">  mc(0.005)(cal...) on line 9, Ne    0.00 (0.00 to 0.00)    0.01 (0.00 to 0.03)
+</span><span id="__span-4-33">  mc(0.005)(cal...) on line 9, Ar    0.01 (0.00 to 0.03)    0.00 (0.00 to 0.00)
+</span><span id="__span-4-34">  mc(0.005)(cal...) on line 9, Kr    0.02 (0.01 to 0.09)    0.00 (0.00 to 0.00)
+</span><span id="__span-4-35">  mc(0.005)(cal...) on line 9, Xe    0.04 (0.01 to 0.10)    0.00 (0.00 to 0.00)
+</span></code></pre></div>
+The new entries at the end of the Pearson correlation coefficient table indicate new sources of random uncertainty, which come from the <code>mc</code> line. We can see that some of the total variation in our samples can be explained with this new source, which was to be expected.</p>
+<p>This new <em>structural</em> MC source can be represented graphically like we did before:</p>
+<p><img alt="A structural Monte Carlo fit: every draw of the data is fitted with its own draw of the model, giving one set of fit parameters per draw" src="../../img/structural_mc_diagram.svg" /></p>
+<p>Increasing the uncertainty will, naturally, increase the variation attribution. Here is an example using 2% error instead of 0.5%:
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1">...
+</span><span id="__span-5-2">  mc(0.02)(cal...) on line 9, He    0.03 (0.01 to 0.05)    0.70 (0.38 to 0.86)
+</span><span id="__span-5-3">  mc(0.02)(cal...) on line 9, Ne    0.00 (0.00 to 0.02)    0.03 (0.00 to 0.17)
+</span><span id="__span-5-4">  mc(0.02)(cal...) on line 9, Ar    0.07 (0.02 to 0.19)    0.00 (0.00 to 0.01)
+</span><span id="__span-5-5">  mc(0.02)(cal...) on line 9, Kr    0.14 (0.04 to 0.51)    0.00 (0.00 to 0.01)
+</span><span id="__span-5-6">  mc(0.02)(cal...) on line 9, Xe    0.31 (0.10 to 0.58)    0.01 (0.00 to 0.02)
+</span></code></pre></div></p>
+<div class="admonition warning">
+<p class="admonition-title">Structural correlations</p>
+<p>If an <code>mc</code> call is evaluated several times in one evaluation of the model (in a loop or a comprehension), all passes use <strong>one</strong> factor, so they vary together. For example, in a model of equal parts of water equilibrated at salinities <code>S</code> and <code>S / 2</code>:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-6-1"><span class="nd">@unit_aware</span><span class="p">(</span>
+</span><span id="__span-6-2">    <span class="p">{</span><span class="s2">"gas"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">:</span> <span class="s2">"degC"</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="s2">"permille"</span><span class="p">,</span> <span class="s2">"p"</span><span class="p">:</span> <span class="s2">"atm"</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">:</span> <span class="s2">"mol/kg"</span><span class="p">},</span> <span class="s2">"mol_gas/kg"</span>
+</span><span id="__span-6-3"><span class="p">)</span>
+</span><span id="__span-6-4"><span class="k">def</span><span class="w"> </span><span class="nf">ua_mix</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">A</span><span class="p">):</span>
+</span><span id="__span-6-5">    <span class="c1"># equal parts of water equilibrated at salinity S and at S / 2</span>
+</span><span id="__span-6-6">    <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span><span class="n">mc</span><span class="p">(</span><span class="mf">0.005</span><span class="p">)(</span><span class="n">calc_Ceq</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S_part</span><span class="p">,</span> <span class="n">p</span><span class="p">))</span> <span class="k">for</span> <span class="n">S_part</span> <span class="ow">in</span> <span class="p">(</span><span class="n">S</span><span class="p">,</span> <span class="n">S</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)]</span>
+</span><span id="__span-6-7">    <span class="k">return</span> <span class="p">(</span><span class="n">parts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">parts</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span> <span class="o">/</span> <span class="mi">2</span> <span class="o">+</span> <span class="n">A</span> <span class="o">*</span> <span class="n">abn</span><span class="p">(</span><span class="n">gas</span><span class="p">)</span>
+</span></code></pre></div>
+both parts are multiplied by the same factor in each draw. The fit summary then ends with a warning:
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1">Structural (WARNING: could cause unwanted correlations in your results!):
+</span><span id="__span-7-2">  mc(0.005)(cal...) on line 6: one factor for all passes of the comprehension on line 6
+</span></code></pre></div>
+This is not necessarily wrong: if the 0.5% is a systematic error of <code>calc_Ceq</code>, both parts should share it. If the parts should vary independently, write a separate <code>mc</code> call for each:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-8-1"><span class="n">ceq</span> <span class="o">=</span> <span class="p">(</span><span class="n">mc</span><span class="p">(</span><span class="mf">0.005</span><span class="p">)(</span><span class="n">calc_Ceq</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">))</span> <span class="o">+</span> <span class="n">mc</span><span class="p">(</span><span class="mf">0.005</span><span class="p">)(</span><span class="n">calc_Ceq</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">p</span><span class="p">)))</span> <span class="o">/</span> <span class="mi">2</span>
+</span></code></pre></div></p>
+</div>
+<h2 id="sharing-across-samplestracers">Sharing across samples/tracers</h2>
+<p>By default, when you run <code>fit_dataframe</code> with an <code>nmc</code> argument, the draws are unique for each tracer but <em>shared across samples</em>. This means each sample is perturbed by the exact same <code>nmc</code> normal draws. So, by default, there will be built-in correlations <strong>between samples</strong>. This should not be a problem unless relationships between the samples are relevant to you. In that case, you can force independent draws for every sample with the <code>share</code> argument. By default, <code>share</code> is set to <code>("samples",)</code>, but can take any of the following values:</p>
+<table>
+<thead>
+<tr>
+<th>syntax</th>
+<th>behaviour</th>
+<th>aliases</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mc(..., share=("samples",))</code></td>
+<td>Share draws across samples, independent for each tracer (default)</td>
+<td><code>("s",)</code>, <code>"s"</code>, <code>"samples"</code></td>
+</tr>
+<tr>
+<td><code>mc(..., share=("tracers",))</code></td>
+<td>Share draws across tracers, independent for each sample</td>
+<td><code>("t",)</code>, <code>"t"</code>, <code>"tracers"</code></td>
+</tr>
+<tr>
+<td><code>mc(..., share=("samples", "tracers"))</code></td>
+<td>Share draws across samples and tracers: one draw for everything</td>
+<td><code>("tracers", "samples")</code>, <code>("s", "t")</code>, <code>("t", "s")</code>, <code>"st"</code>, <code>"ts"</code>, <code>"both"</code></td>
+</tr>
+<tr>
+<td><code>mc(..., share=())</code></td>
+<td>Share nothing: independent draws for every sample and tracer</td>
+<td><code>None</code>, <code>""</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="overwriting-internal-mc">Overwriting Internal MC</h2>
+<p>If MC behaviour is already defined internally to a function, but you wish to overwrite it from the outside, you can do so using <code>fixmc</code>. This "turns off" all internal <code>mc</code> calls to the expression that it wraps. As an example, imagine we build upon the UA model that we defined earlier:
+<div class="language-py highlight"><pre><span></span><code><span id="__span-9-1"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.gas</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_ice_frac_coeff</span>
+</span><span id="__span-9-2"><span class="kn">from</span><span class="w"> </span><span class="nn">pagos.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">fixmc</span>
+</span><span id="__span-9-3">
+</span><span id="__span-9-4"><span class="nd">@unit_aware</span><span class="p">(</span>
+</span><span id="__span-9-5">    <span class="p">{</span><span class="s2">"gas"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">:</span> <span class="s2">"degC"</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="s2">"permille"</span><span class="p">,</span> <span class="s2">"p"</span><span class="p">:</span> <span class="s2">"atm"</span><span class="p">,</span> <span class="s2">"omega"</span><span class="p">:</span> <span class="s2">"dimensionless"</span><span class="p">,</span> <span class="s2">"zeta"</span><span class="p">:</span> <span class="s2">"mol/kg"</span><span class="p">},</span> <span class="s2">"mol_gas/kg"</span>
+</span><span id="__span-9-6"><span class="p">)</span>
+</span><span id="__span-9-7"><span class="k">def</span><span class="w"> </span><span class="nf">dwarf_mc</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">omega</span><span class="p">,</span> <span class="n">zeta</span><span class="p">):</span>
+</span><span id="__span-9-8">    <span class="n">k</span> <span class="o">=</span> <span class="n">mc</span><span class="p">(</span><span class="mf">0.1</span><span class="p">)(</span><span class="n">get_ice_frac_coeff</span><span class="p">(</span><span class="n">gas</span><span class="p">))</span>
+</span><span id="__span-9-9">    <span class="n">c_ua</span> <span class="o">=</span> <span class="n">fixmc</span><span class="p">(</span><span class="mf">0.01</span><span class="p">)(</span><span class="n">ua_mc</span><span class="p">(</span><span class="n">gas</span><span class="p">,</span> <span class="n">T</span><span class="p">,</span> <span class="n">S</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">zeta</span><span class="p">))</span>
+</span><span id="__span-9-10">    <span class="k">return</span> <span class="n">c_ua</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="n">omega</span> <span class="o">*</span> <span class="p">(</span><span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
+</span><span id="__span-9-11">
+</span><span id="__span-9-12"><span class="n">dwarf_mc_mod</span> <span class="o">=</span> <span class="n">TracerModel</span><span class="p">(</span><span class="n">dwarf_mc</span><span class="p">)</span>
+</span></code></pre></div>
+(this is the DWARF model from <a href="https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2025JC023940">Hubner et al. 2026</a>). The <code>fixmc</code> wrapper overrides the <code>mc</code> wrapper inside <code>ua_mc</code> that was defined previously. Now, that internal <code>mc</code> call will not occur and variation will happen purely <em>after</em> calculation of the whole function, around a relative error of 1%.</p>
+<p>Running the fit shows structural correlations between the ice fractionation coefficient (<code>k</code>) and the parameters, and the new <code>fixmc</code> line and the parameters. Crucially, there is no longer a correlation for the internal <code>mc</code> call of <code>ua_mc</code>.</p>
+<p><div class="language-py highlight"><pre><span></span><code><span id="__span-10-1"><span class="n">init_guesses</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"T"</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span> <span class="s2">"omega"</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">,</span> <span class="s2">"zeta"</span><span class="p">:</span> <span class="mf">1e-4</span><span class="p">}</span>
+</span><span id="__span-10-2">
+</span><span id="__span-10-3"><span class="n">fit_dwarf_mc</span> <span class="o">=</span> <span class="n">dwarf_mc_mod</span><span class="o">.</span><span class="n">fit_dataframe</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">dataset</span><span class="p">,</span>
+</span><span id="__span-10-4">                                          <span class="n">regressors_to_fit</span><span class="o">=</span><span class="n">init_guesses</span><span class="p">,</span>
+</span><span id="__span-10-5">                                          <span class="n">tracers</span><span class="o">=</span><span class="n">tracers</span><span class="p">,</span>
+</span><span id="__span-10-6">                                          <span class="n">nmc</span><span class="o">=</span><span class="mi">10000</span><span class="p">)</span>
+</span></code></pre></div>
+<div class="language-text scrollable highlight"><pre><span></span><code><span id="__span-11-1">Monte Carlo fit summary: dwarf_mc, fitted T, omega, zeta
+</span><span id="__span-11-2">20 samples x 10000 draws = 200000 fits: 200000 converged, 0 failed (model not finite), 0 stopped at the maximum number of model evaluations
+</span><span id="__span-11-3">
+</span><span id="__span-11-4">Results per sample (mean ± standard deviation of the draws):
+</span><span id="__span-11-5">            T [°C]           omega       zeta [mol/kg]
+</span><span id="__span-11-6">sample
+</span><span id="__span-11-7">0        8.5 ± 1.0   0.024 ± 0.045    (2.73 ± 0.10)e-4
+</span><span id="__span-11-8">1       20.0 ± 1.4    (-5 ± 56)e-3    (6.26 ± 0.74)e-5
+</span><span id="__span-11-9">2       15.8 ± 1.3   0.048 ± 0.050  (1.563 ± 0.080)e-4
+</span><span id="__span-11-10">3       13.5 ± 1.1  -0.021 ± 0.050    (8.41 ± 0.80)e-5
+</span><span id="__span-11-11">4       15.4 ± 1.3   0.074 ± 0.041    (9.04 ± 0.17)e-4
+</span><span id="__span-11-12">5       25.6 ± 1.7   0.145 ± 0.052    (1.70 ± 0.10)e-4
+</span><span id="__span-11-13">6       29.6 ± 1.5   0.065 ± 0.051    (3.29 ± 0.70)e-5
+</span><span id="__span-11-14">7        9.6 ± 1.3   0.083 ± 0.056    (9.91 ± 0.98)e-5
+</span><span id="__span-11-15">8       19.8 ± 1.2   0.031 ± 0.043  (1.486 ± 0.066)e-4
+</span><span id="__span-11-16">9       11.8 ± 1.2     (9 ± 54)e-3    (2.04 ± 0.71)e-5
+</span><span id="__span-11-17">... and 10 more samples (see get_results())
+</span><span id="__span-11-18">
+</span><span id="__span-11-19">Spearman rank correlation ρ between fitted parameters, median over samples (min to max):
+</span><span id="__span-11-20">  T - omega: 0.92 (0.86 to 0.94)
+</span><span id="__span-11-21">  T - zeta: 0.59 (0.40 to 0.73)
+</span><span id="__span-11-22">  omega - zeta: 0.59 (0.32 to 0.74)
+</span><span id="__span-11-23">
+</span><span id="__span-11-24">Pearson r² between each source of uncertainty and each fitted parameter, median over samples (min to max):
+</span><span id="__span-11-25">                                                         T                  omega                   zeta
+</span><span id="__span-11-26">  He (drawn)                           0.03 (0.01 to 0.07)    0.05 (0.02 to 0.10)    0.03 (0.01 to 0.07)
+</span><span id="__span-11-27">  Ne (drawn)                           0.16 (0.07 to 0.21)    0.18 (0.07 to 0.25)    0.28 (0.11 to 0.37)
+</span><span id="__span-11-28">  Ar (drawn)                           0.03 (0.00 to 0.06)    0.07 (0.03 to 0.15)    0.06 (0.02 to 0.12)
+</span><span id="__span-11-29">  Kr (drawn)                           0.00 (0.00 to 0.03)    0.02 (0.01 to 0.09)    0.01 (0.00 to 0.05)
+</span><span id="__span-11-30">  Xe (drawn)                           0.27 (0.18 to 0.31)    0.11 (0.08 to 0.18)    0.11 (0.07 to 0.16)
+</span><span id="__span-11-31">  S (drawn)                            0.00 (0.00 to 0.00)    0.00 (0.00 to 0.00)    0.00 (0.00 to 0.01)
+</span><span id="__span-11-32">  p (drawn)                            0.01 (0.00 to 0.03)    0.00 (0.00 to 0.00)    0.02 (0.00 to 0.12)
+</span><span id="__span-11-33">  mc(0.1)(get...) on line 8, He        0.02 (0.00 to 0.17)    0.02 (0.00 to 0.25)    0.02 (0.00 to 0.26)
+</span><span id="__span-11-34">  mc(0.1)(get...) on line 8, Ne        0.01 (0.00 to 0.12)    0.01 (0.00 to 0.13)    0.01 (0.00 to 0.18)
+</span><span id="__span-11-35">  mc(0.1)(get...) on line 8, Ar        0.00 (0.00 to 0.02)    0.00 (0.00 to 0.02)    0.00 (0.00 to 0.01)
+</span><span id="__span-11-36">  mc(0.1)(get...) on line 8, Kr        0.00 (0.00 to 0.03)    0.01 (0.00 to 0.05)    0.00 (0.00 to 0.02)
+</span><span id="__span-11-37">  mc(0.1)(get...) on line 8, Xe        0.01 (0.00 to 0.13)    0.00 (0.00 to 0.06)    0.00 (0.00 to 0.04)
+</span><span id="__span-11-38">  fixmc(0.01)(ua_...) on line 9, He    0.05 (0.02 to 0.08)    0.08 (0.05 to 0.13)    0.05 (0.02 to 0.12)
+</span><span id="__span-11-39">  fixmc(0.01)(ua_...) on line 9, Ne    0.06 (0.02 to 0.15)    0.08 (0.02 to 0.18)    0.12 (0.03 to 0.28)
+</span><span id="__span-11-40">  fixmc(0.01)(ua_...) on line 9, Ar    0.01 (0.00 to 0.05)    0.04 (0.01 to 0.11)    0.03 (0.00 to 0.08)
+</span><span id="__span-11-41">  fixmc(0.01)(ua_...) on line 9, Kr    0.00 (0.00 to 0.01)    0.01 (0.00 to 0.06)    0.00 (0.00 to 0.03)
+</span><span id="__span-11-42">  fixmc(0.01)(ua_...) on line 9, Xe    0.12 (0.08 to 0.21)    0.05 (0.03 to 0.10)    0.05 (0.03 to 0.10)
+</span></code></pre></div></p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><code>fixmc(0)(...)</code> turns off all MC inside the expression it wraps, without adding any variation of its own. For example, writing <code>c_ua = fixmc(0)(ua_mc(gas, T, S, p, zeta))</code> in <code>dwarf_mc</code> evaluates <code>ua_mc</code> as if it had no <code>mc</code> call. Neither the <code>fixmc</code> line nor the <code>mc</code> inside <code>ua_mc</code> then appears in the fit summary.</p>
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../Monte%20Carlo%20Fitting/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Monte Carlo Fitting">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Monte Carlo Fitting
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../Built-in%20Models/" class="md-footer__link md-footer__link--next" aria-label="Next: Built-in Models">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Built-in Models
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2024&mdash;2025 Stanley Scott and Chiara Hubner
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.tooltips", "content.code.annotate", "content.code.copy", "navigation.instant", "navigation.instant.progress", "navigation.sections", "navigation.path", "navigation.indexes", "navigation.footer", "toc.follow", "search.suggest", "search.share"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

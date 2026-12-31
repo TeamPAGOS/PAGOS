@@ -1,0 +1,6 @@
+/* Long outputs, e.g. a Monte Carlo fit summary: a code block marked
+   ``` { .text .scrollable } scrolls within a limited height. In Material for
+   MkDocs the <code> inside the block is the element that scrolls. */
+.md-typeset .scrollable pre > code {
+  max-height: 30em;
+}
