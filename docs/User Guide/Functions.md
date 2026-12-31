@@ -209,7 +209,12 @@ If the solubility or the Schmidt number is calculated with an equation that PAGO
 - **Monte Carlo**: `mc()` does not work inside these functions, and `add_gas` raises an error if you use it there. Use it in your model instead.
 
 ### Equations
-In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`. You can copy them directly from a paper that writes the equation in the same way, with $T$ in K, $t$ in °C and $S$ in ‰. Otherwise, convert them first.
+Here is a list of equations used in PAGOS for calculating solubility and Schmidt numbers. Solubilities are given as $C^\ast$, the concentration of solute in water in equilibrium with 1 atm of moist air, in mol/kg. This form is common in the literature, and if you wish to implement an existing literature solubility, it must also return be in this form of $C^\ast$, with dimensionsons of [amount gas]/\[mass\]. This is because further functions such as `calc_Ceq` will depend on this particular form of $C^\ast$ to perform their calculations. If a literature source gives something different (e.g. in mol/L, also common), then simply provide the conversion inside your solubility function.
+
+!!! note "Conversion vs. &quot;conversion&quot;"
+    PAGOS does as much as possible to make conversion extremely simple with the `.to()` method. For the above example of converting `mol_g/L` to `mol_g/kg`, this will not work with `.to(mol_g/kg)`, because `kg` of water are incommensurable with `L` of water (unlike with the gases in PAGOS, where `ccSTP_g` is specially implemented to be compatible with `g_g`). This is one of the (hopefully rare) occasions where you have to make sure the unit conversions have been done properly, and incorrect conversions will not get caught by PAGOS. The example above simply requires division by `calc_dens(...)`, so should be relatively straightforward.
+
+In the following, $T$ is the temperature in K, $t$ is the temperature in °C, $S$ is the salinity in ‰ and $\tau = T/(100\ \mathrm{K})$. The remaining symbols are the coefficients in `coeffs`.
 
 For the solubility $C^\ast$:
 
