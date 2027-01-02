@@ -308,7 +308,6 @@ If the solubility or the Schmidt number is calculated with an equation that PAGO
     solubility=[SolubilityForm(garcia_gordon, dCstar_dT=my_dT, dCstar_dS=my_dS)]
     ```
     PAGOS does not check that they match your equation.
-- **Monte Carlo**: `mc()` does not work inside these functions, and `add_gas` raises an error if you use it there. Use it in your model instead.
 
 ### Equations
 Here is a list of equations used in PAGOS for calculating solubility and Schmidt numbers. Solubilities are given as $C^\ast$, the concentration of solute in water in equilibrium with 1 atm of moist air, in mol/kg. This form is common in the literature, and if you wish to implement an existing literature solubility, it must also be in this form of $C^\ast$, with dimensions of [amount gas]/[mass]. This is because further functions such as `calc_Ceq` will depend on this particular form of $C^\ast$ to perform their calculations. If a literature source gives something different (e.g. in mol/L, also common), then simply provide the conversion inside your solubility function.

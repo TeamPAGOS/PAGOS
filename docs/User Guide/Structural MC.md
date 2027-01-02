@@ -144,7 +144,8 @@ By default, when you run `fit_dataframe` with an `nmc` argument, the draws are u
 | `mc(..., share=("samples", "tracers"))` | Share draws across samples and tracers: one draw for everything | `("tracers", "samples")`, `("s", "t")`, `("t", "s")`, `"st"`, `"ts"`, `"both"` |
 | `mc(..., share=())` | Share nothing: independent draws for every sample and tracer | `None`, `""` |
 
-## Overwriting Internal MC
+## Advanced MC in PAGOS
+### Overwriting Internal MC
 If MC behaviour is already defined internally to a function, but you wish to overwrite it from the outside, you can do so using `fixmc`. This "turns off" all internal `mc` calls to the expression that it wraps. As an example, imagine we build upon the UA model that we defined earlier:
 ```py
 from pagos.gas import get_ice_frac_coeff
@@ -219,3 +220,20 @@ Pearson r² between each source of uncertainty and each fitted parameter, median
 
 !!! note
     `fixmc(0)(...)` turns off all MC inside the expression it wraps, without adding any variation of its own. For example, writing `c_ua = fixmc(0)(ua_mc(gas, T, S, p, zeta))` in `dwarf_mc` evaluates `ua_mc` as if it had no `mc` call. Neither the `fixmc` line nor the `mc` inside `ua_mc` then appears in the fit summary.
+
+### Grouping `mc` calls
+Different `mc` calls always vary independently, and so does a function with an `mc` inside if you call it in several places. If they should vary together, give them the same `group` (an ID which can be a name or integer of your choice). For example, for the difference between the equilibrium concentrations at two temperatures:
+```py
+@unit_aware(
+    {"gas": None, "T": "degC", "T_m": "degC", "S": "permille", "p": "atm"}, "mol_gas/kg"
+)
+def Ceq_difference(gas, T, T_m, S, p):
+    ceq_T = mc(0.005, group="solubility")(calc_Ceq(gas, T, S, p))
+    ceq_T_m = mc(0.005, group="solubility")(calc_Ceq(gas, T_m, S, p))
+    return ceq_T_m - ceq_T
+```
+In each draw, both concentrations of a tracer are varied by the same percentage. Without `group`, the difference would vary more between draws, causing higher variation across all draws. All `mc` calls in a group must have the same `share`.
+
+![Without group, each mc call has its own random deviation in every draw. With group, both mc calls have the same one](../img/mc_group_diagram.svg)
+
+The fit summary has one line for each group and tracer, which ends with the other factors that vary with it, e.g. `(varies with _mc_1 He)`.
