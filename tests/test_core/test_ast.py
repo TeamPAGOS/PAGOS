@@ -577,6 +577,55 @@ def test_gas_dependent_function_is_specialised_per_gas():
     assert set(amount_to_mass.fast.specialised) == {"He", "Ar"}
 
 
+# units for .to(), defined outside the function
+GRAMS = "g_g"
+UNITS = {"mass": "g_Ar", "unit": pQ(1, "g_Ar").units}
+
+
+def test_to_with_units_that_are_not_a_plain_string():
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def f_string(gas, m):
+        return m.to(f"g_{gas}")
+
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def keyword(gas, m):
+        return m.to(other=f"g_{gas}")
+
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def global_string(gas, m):
+        return m.to(GRAMS)
+
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def global_in_dict(gas, m):
+        return m.to(UNITS["mass"])
+
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def global_unit(gas, m):
+        return m.to(UNITS["unit"])
+
+    for function in (f_string, keyword, global_string, global_in_dict, global_unit):
+        result = function("Ar", 2)
+        assert result.magnitude == approx(2000)
+        assert result.units == pQ(1, "g_Ar").units
+        assert function.fast("Ar", 2.0) == approx(2000)
+    assert f_string("Ne", 2).units == pQ(1, "g_Ne").units
+
+
+def test_to_with_units_only_known_when_the_function_runs_raises():
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def local_variable(gas, m):
+        units = "g_Ar"
+        return m.to(units)
+
+    @unit_aware({"gas": None, "m": "kg_g"}, None)
+    def no_units(gas, m):
+        return m.to()
+
+    for function in (local_variable, no_units):
+        with raises(NotImplementedError, match="Cannot determine the units in `m.to"):
+            function("Ar", 2)
+
+
 def test_decorating_a_function_twice_keeps_the_units_of_each_decoration():
     def amount_to_mass(gas, n):
         return n

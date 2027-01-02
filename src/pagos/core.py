@@ -1567,10 +1567,10 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                     new_node.units = UNASSIGNED
                 node.keywords.append(ast.copy_location(keyword, node))
 
-            # output units of the called function, made specific to a gas if
-            # they are generic. NB: this assumes the called function is called
-            # with the same gas as this one.
-            node.units = specialise_units(called.units_out, self.gas)
+            # output units of the called function, made specific to the gas it is
+            # called with if they are generic
+            gas = self.find_gas_of_call(node, called)
+            node.units = specialise_units(called.units_out, gas)
 
             # Convert the arguments to the units the called function expects.
             # Each argument is paired with its parameter by name, using the
@@ -1584,7 +1584,9 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                         f"{self.func.__name__}: *args cannot be passed to the "
                         f"unit-aware function {called.__name__}."
                     )
-                node.args[i] = self.convert_argument(arg, parameter_names[i], called)
+                node.args[i] = self.convert_argument(
+                    arg, parameter_names[i], called, gas
+                )
             for keyword in node.keywords:
                 if keyword.arg is None:
                     raise NotImplementedError(
@@ -1593,7 +1595,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                         f"the unit-aware function {called.__name__}."
                     )
                 keyword.value = self.convert_argument(
-                    keyword.value, keyword.arg, called
+                    keyword.value, keyword.arg, called, gas
                 )
 
         # otherwise it might be the .to() method, which also has assigned units
@@ -1607,9 +1609,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             if isinstance(variable_to_convert_node, ast.Name):
                 self.convertlock.add(variable_to_convert_node.id)
 
-            to_units = node.args[0].value
-            if isinstance(to_units, str):
-                to_units = ureg.Unit(to_units)
+            to_units = self.find_units_of_to(node)
             new_node = self.convert_node_units(variable_to_convert_node, to_units)
 
             node = new_node
@@ -1633,7 +1633,9 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
 
         return self.generic_visit(node)
 
-    def convert_argument(self, arg: ast.AST, parameter: str, called) -> ast.AST:
+    def convert_argument(
+        self, arg: ast.AST, parameter: str, called, gas: str | None
+    ) -> ast.AST:
         """Converts an argument of a call to a unit-aware function to the units that
         function expects for `parameter`.
 
@@ -1641,6 +1643,7 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
             arg (ast.AST): the argument in the call
             parameter (str): name of the parameter of `called` it is passed to
             called: the called unit-aware function
+            gas (str | None): the gas it is called with
         """
         u = (called.default_units_in or {}).get(parameter)
         # parameters whose units the called function ignores (None or not declared),
@@ -1657,7 +1660,41 @@ class UnitAssignmentVisitor(ast.NodeTransformer):
                 f"cannot convert it. If it is an argument of "
                 f"{self.func.__name__}, declare its units in the decorator."
             )
-        return self.convert_node_units(arg, specialise_units(u, self.gas))
+        return self.convert_node_units(arg, specialise_units(u, gas))
+
+    def find_units_of_to(self, node: ast.Call) -> pint.Unit:
+        """The units in a call of .to(), which must be known before the function runs:
+        written there as a string or f-string, or a global constant."""
+        given = [*node.args, *(k.value for k in node.keywords if k.arg == "other")]
+        if given:
+            arg = self.visit(given[0])  # replaces gas in an f-string by e.g. "Ne"
+            if self.is_literal(arg) or self.is_static_global(arg):
+                units = eval(ast.unparse(arg), self.func.__globals__)
+                if isinstance(units, (str, pint.Unit)):
+                    return ureg.Unit(units)
+        raise NotImplementedError(
+            f"Cannot determine the units in `{ast.unparse(node)}` in "
+            f'{self.func.__name__}: write them as a string, e.g. .to("mol_Ar/kg") or '
+            f'.to(f"mol_{{gas}}/kg"), or as a constant defined outside the function.'
+        )
+
+    def find_gas_of_call(self, node: ast.Call, called) -> str | None:
+        """The gas a unit-aware function is called with, e.g. "Ar" for
+        calc_Cstar("Ar", T, S). None if it is only known when the function runs (e.g. a
+        loop variable): generic units then stay generic."""
+        parameters = list(inspect.signature(called).parameters)
+        if "gas" not in parameters:
+            return self.gas
+        given = dict(zip(parameters, node.args))
+        given |= {keyword.arg: keyword.value for keyword in node.keywords}
+        arg = given.get("gas")
+        if isinstance(arg, ast.Name) and arg.id == "gas":
+            return self.gas
+        if isinstance(arg, ast.Constant):
+            return arg.value
+        if arg is not None and self.is_static_global(arg):
+            return eval(ast.unparse(arg), self.func.__globals__)
+        return None
 
     def method_to_numpy_function(self, node: ast.Call) -> ast.Call:
         """Rewrites a method call as the equivalent NumPy function call, e.g.
