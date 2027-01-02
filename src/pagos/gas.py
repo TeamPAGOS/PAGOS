@@ -21,7 +21,7 @@ from pagos.constants import (
     PAT,
     WANNINKHOF_92_SALTFACTOR_COEFFS,
 )
-from pagos.core import unit_aware, unit_lookup
+from pagos.core import forget_versions_per_gas, unit_aware, unit_lookup
 from pagos.exceptions import UnknownGasError
 from pagos.gas_data import GASES, CalcMethod, Constant, Gas
 from pagos.units import PAGOSQuantity, define_gas_units, pQ, ureg
@@ -425,7 +425,11 @@ STEP_T = pQ(0.01, "delta_degC")
 STEP_S = pQ(0.01, "permille")
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K")
+# (group_calls: both points get the same Monte Carlo factors, else the slope would be
+# nonsense)
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/K", group_calls=True
+)
 def numerical_dCstar_dT(gas, T: float, S: float) -> float:
     # slope between two points around T
     above = ADDED_SOLUBILITY[gas].Cstar(gas, T + STEP_T, S)
@@ -433,7 +437,9 @@ def numerical_dCstar_dT(gas, T: float, S: float) -> float:
     return (above - below) / (2 * STEP_T)
 
 
-@unit_aware({"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille")
+@unit_aware(
+    {"gas": None, "T": "degC", "S": "permille"}, "mol_g/kg/permille", group_calls=True
+)
 def numerical_dCstar_dS(gas, T: float, S: float) -> float:
     # Slope at S of the parabola through three points. All are at S or above, as S - STEP_S
     # would be negative in fresh water.
@@ -598,13 +604,16 @@ def check_function_is_unit_aware(function: Callable, units: str):
         )
 
 
-def check_function_has_no_mc(function: Callable):
-    # calc_Cstar and calc_Sc would ignore mc(), as they find the function in a table
-    if function.fast.mc_sites:
-        raise ValueError(
-            f"{function.__name__} uses mc(), which PAGOS would ignore in a function "
-            "given to add_gas. Use mc() in your model function instead."
+def describe_mc(function: Callable, gas: str) -> list:
+    # the mc() calls of a function for this gas: relative error, share and group of each
+    sites = function.fast.mc_sites_of(gas)
+    groups = [sites.groups.get(name) for name in sites.errors]
+    return [
+        (error, share, group if group and group[0] == "user" else None)
+        for error, share, group in zip(
+            sites.errors.values(), sites.share.values(), groups
         )
+    ]
 
 
 def func_to_CalcMethod(function: Callable | SolubilityForm) -> CalcMethod:
@@ -635,7 +644,6 @@ def check_methods(prop: str, methods: list) -> tuple[CalcMethod, ...]:
                 ]
             for function, units in functions:
                 check_function_is_unit_aware(function, units)
-                check_function_has_no_mc(function)
             checked.append(func_to_CalcMethod(method))
             continue
         if not isinstance(method, CalcMethod):
@@ -768,9 +776,10 @@ def add_gas(
     if not is_new:
         # PAGOS caches the data of a gas the first time they are used, so they cannot be
         # changed. Adding the same gas again (e.g. re-running a notebook cell) is fine.
-        # A function is the same if it gives the same result.
+        # A function is the same if it gives the same result, and has the same mc().
         if gas != GASES[name] or not all(
             np.isclose(function(name, T, S), calc(name, T, S), rtol=1e-9, atol=0)
+            and describe_mc(function, name) == describe_mc(calc, name)
             for calc, function in functions.items()
         ):
             raise ValueError(
@@ -795,4 +804,5 @@ def add_gas(
         SCHMIDT[name] = own_schmidt
     else:
         SCHMIDT.add(gas)
+    forget_versions_per_gas()
     return gas

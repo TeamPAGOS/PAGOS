@@ -9,7 +9,7 @@ from pytest import approx
 
 from pagos import GASES, CalcMethod, SolubilityForm, add_gas, builtin_models, gas, pQ
 from pagos.constants import K100, MGC
-from pagos.core import mc, unit_aware
+from pagos.core import unit_aware
 from pagos.water import calc_kinvisc
 
 UNITS = {"gas": None, "T": "degC", "S": "permille"}
@@ -257,11 +257,6 @@ def double_dS(gas, T, S):
     return 2 * argon_dS(gas, T, S)
 
 
-@unit_aware(UNITS, "mol_g/kg")
-def with_mc(gas, T, S):
-    return mc(0.01)(argon(gas, T, S))
-
-
 @unit_aware({"gas": None, "T": "degC"}, "mol_g/kg")
 def without_S(gas, T):
     return pQ(1e-5, f"mol_{gas}/kg")
@@ -288,7 +283,6 @@ def undecorated(gas, T, S):
         ([undecorated], TypeError, r'@unit_aware\(\{.*\}, "mol_g/kg"\)'),
         ([without_S], TypeError, "too many positional arguments"),
         ([swapped], Exception, "the input S of swapped"),
-        ([with_mc], ValueError, "uses mc"),
         ([per_litre], Exception, "[Cc]annot (be )?convert"),
         ([SolubilityForm(argon, argon)], Exception, "[Cc]annot (be )?convert"),
         ([SolubilityForm(argon, undecorated)], TypeError, '"mol_g/kg/K"'),

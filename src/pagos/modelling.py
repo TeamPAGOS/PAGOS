@@ -66,6 +66,59 @@ def median_and_range(values) -> str:
     return f"{np.nanmedian(values):.2f} ({np.nanmin(values):.2f} to {np.nanmax(values):.2f})"
 
 
+def draw_mc_factors(fast, tracers: list, nmc: int, n_samples: int) -> dict:
+    """Draws the factors for the mc() calls of a model, from N(1, relative error).
+
+    Returns:
+        dict: {name of the factor: (nmc x s x t) array}, one number per draw, sample and
+            tracer, except along the axes the call shares its factor by (see
+            pagos.core.mc), where it is drawn once and repeated. 1 for the tracers whose
+            equations do not have it.
+    """
+    full_shape = (nmc, n_samples, len(tracers))
+    # {group, or the mc() call itself: (its share, its random numbers from N(0, 1))}
+    drawn = {}
+
+    def shape(share):
+        return (
+            nmc,
+            1 if "samples" in share else n_samples,
+            1 if "tracers" in share else len(tracers),
+        )
+
+    def deviations(key, share):
+        if key not in drawn:
+            drawn[key] = (share, rng.normal(size=shape(share)))
+        elif drawn[key][0] != share:
+            raise ValueError(
+                f"The mc() calls of the group {key[1]!r} have different values of "
+                "share. Give them the same."
+            )
+        return drawn[key][1]
+
+    factors = {}
+    # the sources that every tracer has
+    model = fast.mc_sites_of()
+    for name, error in model.errors.items():
+        share = model.share[name]
+        if name in model.groups:
+            factor = 1 + error * deviations(model.groups[name], share)
+        else:
+            factor = rng.normal(loc=1, scale=error, size=shape(share))
+        factors[name] = np.broadcast_to(factor, full_shape)
+    # those in the equations of single tracers
+    for t, tr in enumerate(tracers):
+        sites = fast.mc_sites_of(tr)
+        for name, error in sites.errors.items():
+            if name in model.errors:
+                continue
+            key = sites.groups.get(name, sites.paths[name])
+            factor = 1 + error * deviations(key, sites.share[name])
+            column = np.broadcast_to(factor, full_shape)[:, :, t]
+            factors.setdefault(name, np.ones(full_shape))[:, :, t] = column
+    return factors
+
+
 def mc_fit_summary(
     draws: pd.DataFrame, model_name: str, units: dict, descriptions: dict, shared: dict
 ) -> str:
@@ -78,7 +131,8 @@ def mc_fit_summary(
         model_name (str): name of the model function
         units (dict): units of each fitted parameter
         descriptions (dict): {mc factor: description}, from the model's
-            .fast.mc_descriptions, and for each column of a factor drawn per tracer
+            .fast.mc_descriptions, and for each column of a factor drawn per tracer.
+            Factors without a description are left out (see mc_columns_and_labels)
         shared (dict): {mc factor: why}, from the model's .fast.mc_shared
     """
     fitted = draws["fitted"]
@@ -91,7 +145,7 @@ def mc_fit_summary(
     labels = {
         (group, c): f"{c} (drawn)" if group == "drawn" else descriptions[c]
         for group, c in draws.columns
-        if group in ("drawn", "mc")
+        if group == "drawn" or (group == "mc" and c in descriptions)
     }
     varies = by_sample[list(labels)].std().gt(0).any()
     sources = [s for s in labels if varies[s]]
@@ -157,7 +211,11 @@ def mc_fit_summary(
             "",
             "Structural (WARNING: could cause unwanted correlations in your results!):",
         ]
-        lines += [f"  {descriptions[name]}: {why}" for name, why in shared.items()]
+        lines += [
+            f"  {descriptions[name]}: {why}"
+            for name, why in shared.items()
+            if name in descriptions
+        ]
     return "\n".join(lines)
 
 
@@ -934,23 +992,10 @@ class TracerModel:
                 )
                 for r in fixed_regressors
             }
-            # factors for the model's mc() calls, from N(1, relative error), as
-            # (nmc x s x t) arrays: one per call, draw, sample and tracer, except along
-            # the axes the call shares its factor by (see pagos.core.mc), where it is
-            # drawn once and repeated. Drawn here, outside the fits.
-            fast = self.model_function.fast
-            mc_factor_draws = {}
-            for name, error in fast.mc_sites.items():
-                share = fast.mc_share[name]
-                shape = (
-                    nmc,
-                    1 if "samples" in share else n_samples,
-                    1 if "tracers" in share else len(tracers),
-                )
-                mc_factor_draws[name] = np.broadcast_to(
-                    rng.normal(loc=1, scale=error, size=shape),
-                    (nmc, n_samples, len(tracers)),
-                )
+            # factors for the model's mc() calls, drawn here, outside the fits
+            mc_factor_draws = draw_mc_factors(
+                self.model_function.fast, tracers, nmc, n_samples
+            )
 
             # all draws of all samples in one batched fit
             return self._fit_dataframe_mc_batched(
@@ -1072,6 +1117,8 @@ class TracerModel:
         p0 = np.tile([regressors_to_fit[r] for r in names], (N, 1)).astype(float)
 
         model = VectorisedWithFallback(self.model_function.fast)
+        # the names of the factors that each tracer takes
+        names_of = [self.model_function.fast.mc_sites_of(tr).errors for tr in tracers]
 
         def residuals(p, idx):
             kwargs = {r: values[idx] for r, values in fixed.items()} | {
@@ -1083,7 +1130,7 @@ class TracerModel:
                     model(
                         tr,
                         **kwargs,
-                        **{name: values[idx, t] for name, values in factors.items()},
+                        **{name: factors[name][idx, t] for name in names_of[t]},
                     )
                     for t, tr in enumerate(tracers)
                 ]
@@ -1112,17 +1159,10 @@ class TracerModel:
         # problem i = k * n_samples + j is draw k of sample j
         out_dfs.mc_params = params.reshape(nmc, n_samples, len(names))
 
-        # the record of the mc() factors: one column per factor, or per factor and
-        # tracer ("_mc_0 He") where it is drawn for each tracer
-        fast = self.model_function.fast
-        mc_columns, mc_descriptions = {}, dict(fast.mc_descriptions)
-        for name, values in factors.items():
-            if "tracers" in fast.mc_share[name]:
-                mc_columns[name] = values[:, 0]
-                continue
-            for t, tr in enumerate(tracers):
-                mc_columns[f"{name} {tr}"] = values[:, t]
-                mc_descriptions[f"{name} {tr}"] = f"{fast.mc_descriptions[name]}, {tr}"
+        # the record of the mc() factors, and what to call them in the summary
+        mc_columns, mc_descriptions, mc_shared = self._record_mc_factors(
+            factors, tracers
+        )
 
         # chi2 per degree of freedom, as in a fit without MC: only meaningful with
         # measurement errors, and if there are degrees of freedom
@@ -1165,10 +1205,52 @@ class TracerModel:
             self.model_function.__name__,
             out_dfs.units,
             mc_descriptions,
-            fast.mc_shared,
+            mc_shared,
         )
         print(out_dfs.summary)
         return out_dfs
+
+    def _record_mc_factors(self, factors: dict, tracers: list) -> tuple:
+        """The columns of the mc() factors in the record of draws: one per factor, or
+        per factor and tracer ("_mc_0 He") where it is drawn for each tracer.
+
+        Returns:
+            tuple: three dicts, {column: factors}, {column: description} and {column:
+                why its factor is used several times}. Of a group of mc() calls, which
+                vary together, only the first has a description.
+        """
+        fast = self.model_function.fast
+        model = fast.mc_sites_of()
+        columns = {}
+        descriptions, shared = dict(model.descriptions), dict(model.shared)
+        groups = {}  # {(group, tracer): its columns}
+
+        def add(column, name, values, sites, tracer=None):
+            columns[column] = values
+            if name in sites.shared and name not in model.shared:
+                shared[column] = sites.shared[name]
+            members = groups.setdefault((sites.groups.get(name, column), tracer), [])
+            members.append(column)
+            if len(members) > 1:
+                descriptions.pop(column, None)
+            else:
+                descriptions[column] = sites.descriptions[name]
+                if tracer is not None:
+                    descriptions[column] += f", {tracer}"
+
+        for name, values in factors.items():
+            if name in model.errors and "tracers" in model.share[name]:
+                add(name, name, values[:, 0], model)
+                continue
+            for t, tr in enumerate(tracers):
+                sites = fast.mc_sites_of(tr)
+                if name in sites.errors:
+                    add(f"{name} {tr}", name, values[:, t], sites, tr)
+
+        for members in groups.values():
+            if len(members) > 1:
+                descriptions[members[0]] += f" (varies with {', '.join(members[1:])})"
+        return columns, descriptions, shared
 
     def prepare_dataframe_for_fitting(
         self,

@@ -5,6 +5,8 @@ import functools
 import inspect
 import itertools
 import math
+import warnings
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from numbers import Integral, Number, Real
@@ -119,10 +121,7 @@ def specialise_units(units, gas: str | None):
     if isinstance(units, list):
         return [specialise_units(u, gas) for u in units]
     if any(name.endswith("_gas") for name, _ in units._units.unit_items()):
-        # Look for the gas's units in ureg: a user may have defined them there, without
-        # add_gas. (isidentifier: Pint would read "mole_CFC-12" as a subtraction)
-        mole = f"mole_{gas}"
-        if not (mole.isidentifier() and mole in ureg):
+        if not is_known_gas(gas):
             raise UnknownGasError(gas, gas_names)
     return ureg.Quantity.change_generic_units_to_specific(units, gas)
 
@@ -339,7 +338,12 @@ def add_units_to_docstring(doc: str | None, input_units: dict | None, output_uni
 
 DEFAULT_SHARE = ("samples",)
 # how each axis that a factor can be shared by may be written
-SHARE_AXES = {"s": "samples", "samples": "samples", "t": "tracers", "tracers": "tracers"}
+SHARE_AXES = {
+    "s": "samples",
+    "samples": "samples",
+    "t": "tracers",
+    "tracers": "tracers",
+}
 
 
 def parse_share(share) -> tuple:
@@ -367,7 +371,12 @@ def parse_share(share) -> tuple:
         ) from None
 
 
-def mc(relative_error: float, *, share: str | tuple = DEFAULT_SHARE):
+def mc(
+    relative_error: float,
+    *,
+    share: str | tuple = DEFAULT_SHARE,
+    group: str | int | None = None,
+):
     """Marks a source of uncertainty in a @unit_aware function, for Monte Carlo. In
     each MC draw, `mc(0.05)(x)` multiplies `x` by a factor drawn from a normal
     distribution with mean 1 and standard deviation 0.05. Without MC, `x` is unchanged.
@@ -379,15 +388,25 @@ def mc(relative_error: float, *, share: str | tuple = DEFAULT_SHARE):
     "t", "st" or "both" (shared by everything in a draw), and () or None for shared by
     nothing. See parse_share.
 
+    `group` is a name for mc() calls that vary together: in each draw, all calls of the
+    same group get the same random deviation, scaled by their relative errors. Without
+    a group, every mc() varies independently, and so does each place where a function
+    that contains it is called.
+
     At runtime this does nothing (it returns `x`): the rewriter replaces the call with
     a multiplication by a factor that is passed in (see find_mc_sites). The relative
-    error and `share` must be known when the function is decorated: literals or global
-    constants.
+    error, `share` and `group` must be known when the function is decorated: literals
+    or global constants.
     """
     return lambda x: x
 
 
-def fixmc(relative_error: float, *, share: str | tuple = DEFAULT_SHARE):
+def fixmc(
+    relative_error: float,
+    *,
+    share: str | tuple = DEFAULT_SHARE,
+    group: str | int | None = None,
+):
     """Like `mc`, but also blocks any Monte Carlo variation inside `x` (from mc()
     calls and from called functions), so that `x` varies only by this relative
     error. `fixmc(0)(x)` evaluates `x` without any Monte Carlo variation.
@@ -431,6 +450,11 @@ class MCSites:
     # {name: what one factor is shared by in an MC fit, e.g. ("samples",)}, for all
     # sources (see parse_share)
     share: dict
+    # {name: the group it varies with}, for sources in a group. The key is ("user", x)
+    # for mc(..., group=x), and otherwise made by PAGOS (see group_calls)
+    groups: dict
+    # {name: the mc() call it belongs to, and the calls it arrives through}
+    paths: dict
 
 
 def repeated_nodes(func: Callable, fdef: ast.FunctionDef) -> dict:
@@ -477,20 +501,58 @@ def abbreviate(text: str, length: int = 3) -> str:
     return text if len(text) <= length else text[:length] + "..."
 
 
-def called_with_mc_sites(
-    node: ast.Call, func: Callable, namespace: dict, local_names: set
+def is_known_gas(gas: str) -> bool:
+    # Looks for the gas's units in ureg: a user may have defined them there, without
+    # add_gas. (isidentifier: Pint would read "mole_CFC-12" as a subtraction)
+    mole = f"mole_{gas}"
+    return mole.isidentifier() and mole in ureg
+
+
+# the gas of a call, if it is only known when the function runs (e.g. a loop variable)
+UNKNOWN_GAS = object()
+
+
+def find_gas_in_source(node: ast.Call, called, gas, namespace: dict, local_names: set):
+    """The gas that the unit-aware function `called` is called with in `node`, in the
+    source of a function that runs for `gas` (None: not known yet, or no gas)."""
+    parameters = list(inspect.signature(called).parameters)
+    given = dict(zip(parameters, node.args))
+    given |= {keyword.arg: keyword.value for keyword in node.keywords}
+    arg = given.get("gas")
+    if arg is None or (isinstance(arg, ast.Name) and arg.id == "gas"):
+        return gas
+    if isinstance(arg, ast.Constant):
+        return arg.value
+    if not any(isinstance(n, ast.Name) and n.id in local_names for n in ast.walk(arg)):
+        try:
+            return eval(ast.unparse(arg), namespace)
+        except Exception:  # noqa: BLE001 (any failure means: not known)
+            pass
+    return UNKNOWN_GAS
+
+
+def find_called_mc_sites(
+    node: ast.Call, func: Callable, namespace: dict, local_names: set, gas: str | None
 ):
     """If `node` calls a function that has Monte Carlo sources (a @unit_aware
-    function, or its .fast), returns its fast version, which holds them; else None.
+    function, or its .fast), returns its MCSites, for the gas it is called with; else
+    None. The function can be looked up by gas, e.g. SOLUBILITY[gas].Cstar(...), if
+    `gas` is known.
 
     Raises NameError if the called name is a global that does not exist yet: a called
     function must be decorated before the functions that call it, so that its
     sources are known.
     """
     root = node.func
-    while isinstance(root, ast.Attribute):
+    # strip back subscripts/attributes (e.g. X[g].y -> X[g] -> X)
+    while isinstance(root, (ast.Attribute, ast.Subscript)):
         root = root.value
-    if not isinstance(root, ast.Name) or root.id in local_names:
+    if not isinstance(root, ast.Name):
+        return None
+    if gas is not None:
+        namespace, local_names = namespace | {"gas": gas}, local_names - {"gas"}
+    names = {n.id for n in ast.walk(node.func) if isinstance(n, ast.Name)}
+    if names & local_names:
         return None
     try:
         called = eval(ast.unparse(node.func), namespace)
@@ -502,24 +564,65 @@ def called_with_mc_sites(
             f"Define it above {func.__name__}: a function must be decorated before the "
             "functions that call it, so that its Monte Carlo sources are known."
         ) from e
-    except AttributeError:
+    # no such attribute, or no function for this gas: calling it raises the error
+    except Exception:  # noqa: BLE001
         return None
     fast = getattr(called, "fast", called)
-    return fast if getattr(fast, "mc_sites", None) else None
+    if not hasattr(fast, "mc_sites_of"):
+        return None
+
+    gas_of_call = None
+    if "gas" in inspect.signature(called).parameters:
+        gas_of_call = find_gas_in_source(node, called, gas, namespace, local_names)
+    if gas_of_call is UNKNOWN_GAS:
+        gas_of_call = None
+        n_known = len(fast.mc_sites_of().errors)
+        ignored = [g for g in gas_names if len(fast.mc_sites_of(g).errors) > n_known]
+        if ignored:
+            warnings.warn(
+                f"{func.__name__} calls `{ast.unparse(node)}` for a gas that is only "
+                f"known when it runs. Monte Carlo ignores the mc() in the equations of "
+                f"{', '.join(ignored)} there. Write the gas in the call to include it.",
+                stacklevel=2,
+            )
+    elif (
+        isinstance(gas_of_call, str)
+        and "gas" not in inspect.signature(func).parameters
+        and not is_known_gas(gas_of_call)
+    ):
+        # this function is only searched once, now
+        raise UnknownGasError(gas_of_call, gas_names)
+    sites = fast.mc_sites_of(gas_of_call)
+    return sites if sites.errors else None
 
 
-def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
+def find_mc_sites(
+    func: Callable,
+    source_ast: ast.Module,
+    gas: str | None = None,
+    base: MCSites | None = None,
+    group_calls: bool = False,
+) -> MCSites:
     """Finds the Monte Carlo sources of uncertainty of `func`, and names them `_mc_0`,
     `_mc_1`, ... in source order. They are
     - its own calls `mc(r)(x)` and `fixmc(r)(x)`, and
-    - for each call to a function that has sources, all of that function's sources.
+    - for each call to a function that has MC sources, all of that function's sources.
       Each call gets its own names, so that its draws are independent.
-    Nothing inside `fixmc(r)(...)` is a source: fixmc blocks all MC within it.
+    `fixmc` blocks all MC sources within it, so these are discarded.
     A source evaluated several times in one evaluation (in a loop or comprehension)
     has one factor for all of them: it is marked as shared (a structural correlation).
+
+    When a gas-dependent `func` is decorated, the gas it will run for is not known (`gas` is None), so
+    the sources in the equations of a gas cannot be found. They are found when the
+    function is first used for that gas: `base` then holds the sources that were found
+    before, which keep their names.
+
+    With `group_calls`, all calls of the same function in `func` get the same factors,
+    e.g. for a numerical derivative: one group for each source of the called function.
     """
     namespace = func.__globals__ | inspect.getclosurevars(func).nonlocals
     fdef = source_ast.body[0]
+    # collect local variables of the function (incl. arguments)
     local_names = {a.arg for a in ast.walk(fdef.args) if isinstance(a, ast.arg)} | {
         n.id
         for n in ast.walk(fdef)
@@ -530,21 +633,21 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
     blocked = set()
     for node in ast.walk(source_ast):
         if (
-            is_mc_call(node, namespace)
-            and node.args
-            and eval(ast.unparse(node.func.func), namespace) is fixmc
+            is_mc_call(node, namespace)  # is either mc(...)(...) or fixmc(...)(...)
+            and node.args  # and arguments are present
+            and eval(ast.unparse(node.func.func), namespace) is fixmc  # noqa and it's actually fixmc
         ):
             blocked.update(id(n) for n in ast.walk(node.args[0]))
 
-    # the calls that are sources, or bring sources with them, in source order
-    entries = []  # (node, None) for own mc() calls; (node, fast of callee) for calls
+    # the calls that are MC sources, or bring MC sources with them, in source order
+    entries = []  # (node, None) for own mc() calls; (node, sites of callee) for calls
     for node in ast.walk(source_ast):
         if not isinstance(node, ast.Call) or id(node) in blocked:
             continue
         if is_mc_call(node, namespace):
             entries.append((node, None))
         elif (
-            callee := called_with_mc_sites(node, func, namespace, local_names)
+            callee := find_called_mc_sites(node, func, namespace, local_names, gas)
         ) is not None:
             entries.append((node, callee))
     entries.sort(key=lambda entry: (entry[0].lineno, entry[0].col_offset))
@@ -552,8 +655,8 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
     # one factor used for every pass of a loop: a structural correlation
     repeated = repeated_nodes(func, fdef)
 
-    sites = MCSites(own={}, calls={}, errors={}, descriptions={}, shared={}, share={})
-    names = (f"_mc_{i}" for i in itertools.count())
+    sites = MCSites({}, {}, {}, {}, {}, {}, {}, {})
+    new_names = (f"_mc_{i}" for i in itertools.count(len(base.errors) if base else 0))
     for node, callee in entries:
         position = (node.lineno, node.col_offset)
         line = func.__code__.co_firstlineno + node.lineno - 1
@@ -562,11 +665,12 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
             if (
                 len(node.func.args) != 1
                 or len(node.args) != 1
-                or keywords not in ([], ["share"])
+                or not set(keywords) <= {"share", "group"}
             ):
                 raise ValueError(
                     f"{func.__name__}: write Monte Carlo as mc(relative_error)(value) "
-                    f"or mc(relative_error, share=...)(value), not `{ast.unparse(node)}`."
+                    "or mc(relative_error, share=..., group=...)(value), not "
+                    f"`{ast.unparse(node)}`."
                 )
             try:
                 error = float(eval(ast.unparse(node.func.args[0]), namespace))
@@ -575,17 +679,26 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
                     f"{func.__name__}: the relative error in `{ast.unparse(node)}` "
                     "must be a number or a global constant."
                 ) from e
-            share = DEFAULT_SHARE
-            if keywords:
+            written = {}
+            for keyword in node.func.keywords:
                 try:
-                    written = eval(ast.unparse(node.func.keywords[0].value), namespace)
+                    written[keyword.arg] = eval(ast.unparse(keyword.value), namespace)
                 except Exception as e:
                     raise ValueError(
-                        f"{func.__name__}: the share in `{ast.unparse(node)}` "
+                        f"{func.__name__}: the {keyword.arg} in `{ast.unparse(node)}` "
                         "must be written out or a global constant."
                     ) from e
-                share = parse_share(written)
-            name = next(names)
+            share = parse_share(written.get("share", DEFAULT_SHARE))
+            group = written.get("group")
+            if group is not None and type(group) not in (str, int):
+                raise ValueError(
+                    f"{func.__name__}: the group in `{ast.unparse(node)}` must be a "
+                    "name or a whole number."
+                )
+            name = base.own[position] if base else next(new_names)
+            if group is not None:
+                sites.groups[name] = ("user", group)
+            sites.paths[name] = (func.__module__, func.__qualname__, position)
             sites.own[position] = name
             sites.errors[name] = error
             sites.share[name] = share
@@ -600,21 +713,32 @@ def find_mc_sites(func: Callable, source_ast: ast.Module) -> MCSites:
         else:
             sites.calls[position] = {}
             # e.g. g(...) on line 14
-            where = f"{ast.unparse(node.func)}(...) on line {line}"
-            for callee_name, error in callee.mc_sites.items():
-                name = next(names)
+            where = f" ← {ast.unparse(node.func)}(...) on line {line}"
+            if any(isinstance(n, ast.Subscript) for n in ast.walk(node.func)):
+                where = ""  # looked up by gas, e.g. SOLUBILITY[gas].Cstar(...)
+            known = base.calls.get(position, {}) if base else {}
+            for callee_name, error in callee.errors.items():
+                name = known.get(callee_name) or next(new_names)
                 sites.calls[position][callee_name] = name
                 sites.errors[name] = error
-                sites.share[name] = callee.mc_share[callee_name]
-                sites.descriptions[name] = (
-                    f"{callee.mc_descriptions[callee_name]} ← {where}"
-                )
+                sites.share[name] = callee.share[callee_name]
+                sites.paths[name] = (position, callee.paths[callee_name])
+                group = callee.groups.get(callee_name)
+                if group is not None and group[0] == "user":
+                    sites.groups[name] = group
+                elif group_calls:
+                    group = group or callee.paths[callee_name]
+                    sites.groups[name] = ("calls", func.__qualname__, group)
+                elif group is not None:
+                    # PAGOS's own groups end with the call: another call is independent
+                    sites.groups[name] = (position, group)
+                sites.descriptions[name] = callee.descriptions[callee_name] + where
                 if id(node) in repeated:
                     sites.shared[name] = (
                         f"one factor for all passes of {repeated[id(node)]}"
                     )
-                elif callee_name in callee.mc_shared:
-                    sites.shared[name] = callee.mc_shared[callee_name]
+                elif callee_name in callee.shared:
+                    sites.shared[name] = callee.shared[callee_name]
     return sites
 
 
@@ -798,9 +922,29 @@ def check_units_in_keys(func: Callable, input_units: dict | None):
     )
 
 
-def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False):
+# the gas-dependent functions: their versions for each gas are kept, see unit_aware
+GAS_DEPENDENT_FUNCTIONS = weakref.WeakSet()
+
+
+def forget_versions_per_gas():
+    """For when a gas is added: a function that was already used may call the equations
+    of the new gas, so it is rewritten the next time it is used."""
+    for fast in GAS_DEPENDENT_FUNCTIONS:
+        fast.specialised.clear()
+        fast.mc_sites_per_gas.clear()
+
+
+def unit_aware(
+    default_units_in: dict | None,
+    units_out: str | None,
+    debug=False,
+    group_calls: bool = False,
+):
     """Decorator for unit-aware functions. The incoming arguments are forcibly
     converted to `default_units_in` and the output is converted to `units_out`.
+
+    With `group_calls=True`, in Monte Carlo, all calls of the same function inside this
+    one get the same random numbers, e.g. for a numerical derivative.
     """
 
     def _unit_aware(func: Callable):
@@ -825,9 +969,20 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
         # A function is gas-dependent if it has a parameter called `gas`
         is_gas_dependent = "gas" in inspect.signature(func).parameters
 
-        # The Monte Carlo calls are found once, now, so that every (per-gas) rewrite
-        # gives them the same names
-        mc_sites = find_mc_sites(func, source_ast)
+        # The Monte Carlo calls are found now, so that every (per-gas) rewrite gives
+        # them the same names. Those in the equations of a gas are only found when the
+        # function is first used for that gas, and get names of their own.
+        mc_sites = find_mc_sites(func, source_ast, group_calls=group_calls)
+        mc_sites_per_gas = {}
+
+        def mc_sites_of(gas: str | None = None) -> MCSites:
+            if gas is None or not is_gas_dependent:
+                return mc_sites
+            if gas not in mc_sites_per_gas:
+                mc_sites_per_gas[gas] = find_mc_sites(
+                    func, source_ast, gas, mc_sites, group_calls
+                )
+            return mc_sites_per_gas[gas]
 
         # Functions that do not depend on the gas are rewritten once, right now
         if not is_gas_dependent:
@@ -852,18 +1007,22 @@ def unit_aware(default_units_in: dict | None, units_out: str | None, debug=False
                         gas,
                         input_units,
                         output_units,
-                        mc_sites,
+                        mc_sites_of(gas),
                         debug,
                     )
                 return specialised[gas](*args, **kwargs)
 
             dispatch.specialised = specialised
+            dispatch.mc_sites_per_gas = mc_sites_per_gas
+            GAS_DEPENDENT_FUNCTIONS.add(dispatch)
             fast = dispatch
 
         # The sources of uncertainty, {name of the factor: relative error}, and where
         # each comes from, for callers that draw the factors (e.g. TracerModel) and
         # for the user. Only the fast version takes
         # factors: normal mode always gives the same result (all factors 1).
+        # mc_sites_of(gas) also has the sources in the equations of that gas.
+        fast.mc_sites_of = mc_sites_of
         fast.mc_sites = mc_sites.errors
         fast.mc_descriptions = mc_sites.descriptions
         fast.mc_shared = mc_sites.shared
